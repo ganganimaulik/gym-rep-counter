@@ -57,7 +57,8 @@
       ],
       "@bacons/apple-targets",
       "./plugins/withDisablePushEntitlement.js",
-      "./plugins/withPodfileDeploymentTarget.js"
+      "./plugins/withPodfileDeploymentTarget.js",
+      "./plugins/withSceneLifecycle.js"
     ]
   }
 }
