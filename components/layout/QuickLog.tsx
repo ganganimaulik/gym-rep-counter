@@ -26,6 +26,7 @@ interface Props {
   today: string
   completions: WorkoutSet[]
   recent: WorkoutSet[]
+  selectedVariation?: string | null
   preference?: SetPreference
   onLog: (data: QuickSet) => void
   busy: boolean
@@ -89,6 +90,7 @@ export default function QuickLog({
   today,
   completions,
   recent,
+  selectedVariation,
   preference,
   onLog,
   busy,
@@ -105,11 +107,13 @@ export default function QuickLog({
       : last?.variant
   const [choice, setChoice] = useState<string | null>()
   const variant =
-    choice === undefined
-      ? remembered && exercise.variants?.includes(remembered)
-        ? remembered
-        : undefined
-      : (choice ?? undefined)
+    selectedVariation !== undefined
+      ? (selectedVariation ?? undefined)
+      : choice === undefined
+        ? remembered && exercise.variants?.includes(remembered)
+          ? remembered
+          : undefined
+        : (choice ?? undefined)
   const [unit, setUnit] = useState<WeightUnit>()
   const weightUnit =
     unit ??
@@ -173,7 +177,7 @@ export default function QuickLog({
           ))}
         </Row>
       </Row>
-      {!!exercise.variants?.length && (
+      {selectedVariation === undefined && !!exercise.variants?.length && (
         <Row className="flex-row flex-wrap gap-2">
           {exercise.variants.map((v) => (
             <Button

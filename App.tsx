@@ -30,6 +30,16 @@ import {
   enableBackgroundExecution,
   disableBackgroundExecution,
 } from './utils/backgroundTimer'
+import EquipmentPicker from './components/layout/EquipmentPicker'
+import {
+  emptyEquipment,
+  selection,
+  choiceKey,
+  loadKey,
+  locationFields,
+  preferenceKey,
+} from './utils/equipment'
+import { syncSharedExerciseFields } from './utils/exerciseSync'
 import { evaluateSetDeletion } from './utils/setDeletion'
 import { setupReminders, listenForStatReminders } from './utils/notifications'
 import { buildSupplementReminderSignature } from './utils/supplementSchedule'
@@ -152,6 +162,7 @@ const App: React.FC = () => {
   // Recent sets for the active exercise, newest first — the source for the
   // "Last Time" panel and the last-set line on the Live Activity. Refetched
   // when the exercise or date changes, and after visiting History.
+  const [historyReady, setHistoryReady] = useState(false)
   const [recentExerciseSets, setRecentExerciseSets] = useState<WorkoutSet[]>([])
 
   // Custom Hooks
@@ -255,6 +266,15 @@ const App: React.FC = () => {
   const userRef = useRef(user)
   userRef.current = user
 
+  const equipment = settings.equipment ?? emptyEquipment
+  const current = activeExercise
+    ? selection(
+        equipment,
+        activeExercise,
+        setPreferences[activeExercise.id]?.variant,
+      )
+    : undefined
+  const scope = current && loadKey(equipment, current)
   const viewingHistory = currentTab === 'history'
   useEffect(() => {
     if (viewingHistory) return
@@ -264,13 +284,36 @@ const App: React.FC = () => {
       setRecentExerciseSets((prev) => (prev.length === 0 ? prev : []))
       return
     }
+    setHistoryReady(false)
     setRecentExerciseSets([])
     let cancelled = false
-    fetchRecentExerciseSets(userRef.current, activeExerciseId)
+    const request =
+      equipment !== emptyEquipment || activeExercise?.variants?.length
+        ? fetchRecentExerciseSets(
+            userRef.current,
+            activeExerciseId,
+            40,
+            (rows) => {
+              if (cancelled) return true
+              // Seeing a third day ensures the two sessions used by progression
+              // are complete even when the page ends halfway through a day.
+              const matched = rows.filter(
+                (s) => loadKey(equipment, s) === scope,
+              )
+              const latest = selectLastSession(matched, todayKey)
+              const prior = latest && selectLastSession(matched, latest.dateKey)
+              return !!prior && !!selectLastSession(matched, prior.dateKey)
+            },
+          )
+        : fetchRecentExerciseSets(userRef.current, activeExerciseId)
+    request
       .then((sets) => {
         // A fast exercise switch can resolve out of order — drop stale results
         // rather than showing another exercise's numbers.
-        if (!cancelled) setRecentExerciseSets(sets)
+        if (!cancelled) {
+          setRecentExerciseSets(sets)
+          setHistoryReady(true)
+        }
       })
       .catch(() => {})
     return () => {
@@ -278,16 +321,36 @@ const App: React.FC = () => {
     }
   }, [
     activeExerciseId,
+    activeExercise?.variants?.length,
+    equipment,
+    scope,
     user?.uid,
     fetchRecentExerciseSets,
     todayKey,
     viewingHistory,
   ])
 
-  const lastSession = useMemo(
-    () => selectLastSession(recentExerciseSets, todayKey),
-    [recentExerciseSets, todayKey],
+  const scopedSets = useMemo(
+    () => recentExerciseSets.filter((s) => loadKey(equipment, s) === scope),
+    [recentExerciseSets, equipment, scope],
   )
+  const lastSession = useMemo(
+    () => selectLastSession(scopedSets, todayKey),
+    [scopedSets, todayKey],
+  )
+
+  const otherGym =
+    !lastSession && current?.gym && !current.machine
+      ? recentExerciseSets.find(
+          (s) =>
+            s.exerciseId === current.exerciseId &&
+            s.gym &&
+            s.gym !== current.gym &&
+            !s.machine &&
+            (s.variant || undefined) === current.variant &&
+            s.weight > 0,
+        )
+      : undefined
 
   // Feeds the Live Activity: what the given set weighed last session, so the
   // number is on the lock screen while the user rests.
@@ -764,6 +827,15 @@ const App: React.FC = () => {
     [completedSetData, currentWorkout],
   )
 
+  const completedChoice =
+    completedExercise &&
+    selection(
+      equipment,
+      completedExercise,
+      setPreferences[completedExercise.id]?.variant,
+    )
+  const completedPreference =
+    completedChoice && setPreferences[preferenceKey(equipment, completedChoice)]
   const handleAddSetDetails = useCallback(
     async (
       reps: number,
@@ -784,11 +856,22 @@ const App: React.FC = () => {
       // unset variant is a deliberate "no variant" — null clears the
       // remembered one rather than leaving it to resurface next set.
       if (weightUnit && completedExercise) {
-        recordSetPreference(completedExercise.id, {
-          weightUnit,
-          reps,
-          variant: variant ?? null,
-        }).then(setSetPreferences)
+        const key = choiceKey(completedExercise.id, equipment.gym)
+        const next = {
+          ...equipment,
+          variants: { ...equipment.variants, [key]: variant ?? '' },
+        }
+        if (settings.equipment && equipment.variants[key] !== (variant ?? ''))
+          handleSaveSettings({ ...settings, equipment: next })
+        const chosen = selection(next, completedExercise)
+        recordSetPreference(
+          preferenceKey(settings.equipment ? next : equipment, chosen),
+          {
+            weightUnit,
+            reps,
+            variant: variant ?? null,
+          },
+        ).then(setSetPreferences)
       }
 
       if (setData && currentWorkout && completedExercise) {
@@ -800,6 +883,7 @@ const App: React.FC = () => {
             reps,
             weight,
             weightUnit: weightUnit ?? completedExercise.weightUnit ?? 'kg',
+            ...locationFields(equipment, completedExercise.id, variant),
             // Firestore rejects undefined values — omit variant when unset.
             ...(variant ? { variant } : {}),
           },
@@ -812,6 +896,9 @@ const App: React.FC = () => {
       // Rest timer already started in handleSetComplete, no need to call continueToNextPhase here
     },
     [
+      equipment,
+      settings,
+      handleSaveSettings,
       completedSetData,
       completedExercise,
       currentWorkout,
@@ -975,6 +1062,7 @@ const App: React.FC = () => {
     if (
       !currentWorkout ||
       !activeExercise ||
+      !current ||
       !canQuickLog ||
       quickLock.current ||
       now - lastTap.current < 600 ||
@@ -992,6 +1080,7 @@ const App: React.FC = () => {
           workoutId: currentWorkout.id,
           exerciseId: activeExercise.id,
           exerciseName: activeExercise.name,
+          ...locationFields(equipment, activeExercise.id, variant),
           reps,
           weight,
           weightUnit,
@@ -1005,7 +1094,7 @@ const App: React.FC = () => {
       if (!id) throw new Error('Missing saved set')
       if (context !== quickContext.current) return
       setLastQuickId(id)
-      recordSetPreference(activeExercise.id, {
+      recordSetPreference(preferenceKey(equipment, current), {
         reps,
         weightUnit,
         variant: variant ?? null,
@@ -1111,11 +1200,16 @@ const App: React.FC = () => {
     // Dismissing the modal (Android back / onRequestClose) must not silently
     // drop the completed set — log it with the recorded rep count and no weight.
     if (completedSetData) {
-      handleAddSetDetails(completedSetData.reps, 0)
+      handleAddSetDetails(
+        completedSetData.reps,
+        0,
+        undefined,
+        completedChoice?.variant,
+      )
     } else {
       setAddSetModalVisible(false)
     }
-  }, [completedSetData, handleAddSetDetails])
+  }, [completedSetData, handleAddSetDetails, completedChoice?.variant])
 
   if (initializing) {
     return <SplashScreen />
@@ -1237,6 +1331,38 @@ const App: React.FC = () => {
                 arePreviousSetsCompleted={arePreviousSetsCompleted}
               />
 
+              {!workoutDone && current && activeExercise && (
+                <EquipmentPicker
+                  key={activeExercise.id}
+                  equipment={equipment}
+                  current={current}
+                  exercise={activeExercise}
+                  disabled={isRunning || savingQuick}
+                  save={(next) =>
+                    handleSaveSettings({ ...settings, equipment: next })
+                  }
+                  addVariant={(name) => {
+                    const updated = {
+                      ...activeExercise,
+                      variants: [...(activeExercise.variants ?? []), name],
+                    }
+                    saveWorkouts(
+                      syncSharedExerciseFields(
+                        workouts.map((w) => ({
+                          ...w,
+                          exercises: w.exercises.map((ex) =>
+                            ex.id === updated.id
+                              ? { ...ex, variants: updated.variants }
+                              : ex,
+                          ),
+                        })),
+                        updated,
+                      ),
+                      user,
+                    )
+                  }}
+                />
+              )}
               {!workoutDone && (
                 <LastSessionPanel
                   session={lastSession}
@@ -1244,6 +1370,20 @@ const App: React.FC = () => {
                   todayKey={todayKey}
                 />
               )}
+              {!workoutDone &&
+                historyReady &&
+                !lastSession &&
+                (current?.gym || current?.machine || current?.variant) && (
+                  <StyledText className="text-sm text-zinc-400">
+                    No previous session for this setup.
+                    {otherGym
+                      ? ' Last at ' +
+                        otherGym.gym +
+                        ' · ' +
+                        formatSetSummary(otherGym)
+                      : ''}
+                  </StyledText>
+                )}
               {!workoutDone && (!canQuickLog || isResting) && (
                 <MainDisplay
                   compact={!!canQuickLog}
@@ -1254,20 +1394,24 @@ const App: React.FC = () => {
                   addCountdownTime={addCountdownTime}
                 />
               )}
-              {canQuickLog && activeExercise && (
+              {canQuickLog && activeExercise && current && (
                 <QuickLog
                   key={JSON.stringify([
                     user?.uid,
-                    activeExercise.id,
+                    scope,
+                    current.gym,
                     todayKey,
                     startingSet,
                   ])}
                   exercise={activeExercise}
                   set={startingSet}
                   today={todayKey}
-                  completions={todaysCompletions}
-                  recent={recentExerciseSets}
-                  preference={setPreferences[activeExercise.id]}
+                  completions={todaysCompletions.filter(
+                    (s) => loadKey(equipment, s) === scope,
+                  )}
+                  recent={scopedSets}
+                  selectedVariation={current.variant ?? null}
+                  preference={setPreferences[preferenceKey(equipment, current)]}
                   busy={savingQuick}
                   final={finalSet}
                   onLog={logQuickSet}
@@ -1406,24 +1550,29 @@ const App: React.FC = () => {
           // exercise, then to the exercise's configured target.
           completedSetData && completedSetData.reps > 0
             ? completedSetData.reps
-            : ((completedExercise &&
-                setPreferences[completedExercise.id]?.reps) ??
+            : ((completedExercise && completedPreference?.reps) ??
               completedExercise?.reps ??
               settings.maxReps)
         }
         exerciseName={completedExercise?.name ?? ''}
         defaultWeightUnit={
-          (completedExercise &&
-            setPreferences[completedExercise.id]?.weightUnit) ??
+          (completedExercise && completedPreference?.weightUnit) ??
           completedExercise?.weightUnit ??
           'kg'
         }
-        variants={completedExercise?.variants}
-        defaultVariant={
+        locationForVariant={(variant) =>
           completedExercise
-            ? setPreferences[completedExercise.id]?.variant
-            : undefined
+            ? [
+                equipment.gym,
+                locationFields(equipment, completedExercise.id, variant)
+                  .machine,
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : ''
         }
+        variants={completedExercise?.variants}
+        defaultVariant={completedChoice?.variant}
       />
       <Toast topOffset={60} />
     </StyledSafeAreaView>

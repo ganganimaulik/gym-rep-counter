@@ -1,6 +1,8 @@
+import { emptyEquipment, machineKey } from '../utils/equipment'
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   Modal,
+  ScrollView,
   View,
   Text,
   SectionList,
@@ -62,6 +64,9 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({
   const [editReps, setEditReps] = useState('')
   const [editWeight, setEditWeight] = useState('')
   const [editWeightUnit, setEditWeightUnit] = useState<WeightUnit>('kg')
+  const equipment = dataHook.settings?.equipment ?? emptyEquipment
+  const [gym, setGym] = useState('')
+  const [machine, setMachine] = useState('')
   const [editVariant, setEditVariant] = useState<string | undefined>(undefined)
 
   // Track the historyVersion we last loaded for, so we know when to refresh
@@ -132,6 +137,8 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({
     setEditReps(item.reps.toString())
     setEditWeight(item.weight.toString())
     setEditWeightUnit(item.weightUnit ?? 'kg')
+    setGym(item.gym ?? equipment.legacyGym ?? '')
+    setMachine(item.machine ?? '')
     setEditVariant(item.variant)
     setEditModal({ visible: true, item })
   }
@@ -157,9 +164,16 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({
     const weightNum = parseFloat(editWeight) || 0
 
     if (!isNaN(repsNum)) {
+      const changes = {
+        ...(gym !== (editModal.item.gym ?? equipment.legacyGym ?? '')
+          ? { gym }
+          : {}),
+        ...(machine !== (editModal.item.machine ?? '') ? { machine } : {}),
+      }
       await updateHistoryEntry(
         editModal.item.id,
         {
+          ...changes,
           reps: repsNum,
           weight: weightNum,
           weightUnit: editWeightUnit,
@@ -175,6 +189,7 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({
           if (h.id !== editModal.item!.id) return h
           const updated: WorkoutSet = {
             ...h,
+            ...changes,
             reps: repsNum,
             weight: weightNum,
             weightUnit: editWeightUnit,
@@ -258,6 +273,10 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({
               ) : null}
             </StyledText>
             <StyledText className="text-zinc-400 text-sm font-semibold mt-0.5">
+              {[item.gym ?? equipment.legacyGym, item.machine]
+                .filter(Boolean)
+                .join(' · ')}
+              {(item.gym ?? equipment.legacyGym) || item.machine ? '  ·  ' : ''}
               {item.reps} reps @ {item.weight} {item.weightUnit ?? 'kg'}
             </StyledText>
           </StyledView>
@@ -382,122 +401,175 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({
             intensity={25}
             tint="dark"
             className="flex-1 justify-center items-center px-4 bg-black/40">
-            <StyledView className="bg-zinc-900 border border-zinc-800 p-6 rounded-2xl w-full max-w-sm shadow-2xl">
-              <StyledText className="text-white text-xl font-black mb-1 text-center">
-                Edit Set Log
-              </StyledText>
-              {editModal.item && (
-                <StyledText className="text-zinc-500 text-xs font-bold text-center mb-4 uppercase tracking-wider">
-                  {editModal.item.exerciseName}
+            <ScrollView
+              style={{ width: '100%', flexGrow: 0 }}
+              contentContainerStyle={{ alignItems: 'center' }}
+              keyboardShouldPersistTaps="handled">
+              <StyledView className="bg-zinc-900 border border-zinc-800 p-6 rounded-2xl w-full max-w-sm shadow-2xl">
+                <StyledText className="text-white text-xl font-black mb-1 text-center">
+                  Edit Set Log
                 </StyledText>
-              )}
-              {editVariantOptions.length > 0 && (
-                <>
-                  <StyledText className="text-zinc-400 text-xs font-bold mb-1.5 uppercase tracking-wide">
-                    Variant
+                {editModal.item && (
+                  <StyledText className="text-zinc-500 text-xs font-bold text-center mb-4 uppercase tracking-wider">
+                    {editModal.item.exerciseName}
                   </StyledText>
-                  <StyledView className="flex-row flex-wrap gap-2 mb-4">
-                    {editVariantOptions.map((v) => (
+                )}
+                {editModal.item &&
+                  [
+                    {
+                      title: 'Gym',
+                      options: equipment.gyms,
+                      value: gym,
+                      select: (value: string) => {
+                        setGym(value)
+                        setMachine('')
+                      },
+                    },
+                    {
+                      title: 'Machine',
+                      options:
+                        equipment.machines[
+                          machineKey(
+                            editModal.item.exerciseId,
+                            gym,
+                            editVariant,
+                          )
+                        ] ?? [],
+                      value: machine,
+                      select: setMachine,
+                    },
+                  ].map(({ title, options, value, select }) =>
+                    options.length || value ? (
+                      <StyledView
+                        key={title}
+                        className="mb-3 flex-row flex-wrap gap-2 items-center">
+                        <StyledText className="text-zinc-400">
+                          {title}
+                        </StyledText>
+                        {['', ...options].map((o) => (
+                          <StyledTouchableOpacity
+                            key={o}
+                            onPress={() => select(o)}
+                            className={`p-2 rounded-lg ${o === value ? 'bg-indigo-600' : 'bg-zinc-800'}`}>
+                            <StyledText className="text-white">
+                              {o || 'None'}
+                            </StyledText>
+                          </StyledTouchableOpacity>
+                        ))}
+                      </StyledView>
+                    ) : null,
+                  )}
+                {editVariantOptions.length > 0 && (
+                  <>
+                    <StyledText className="text-zinc-400 text-xs font-bold mb-1.5 uppercase tracking-wide">
+                      Variant
+                    </StyledText>
+                    <StyledView className="flex-row flex-wrap gap-2 mb-4">
+                      {editVariantOptions.map((v) => (
+                        <StyledTouchableOpacity
+                          key={v}
+                          testID={`edit-log-variant-${v}`}
+                          onPress={() => {
+                            setMachine('')
+                            setEditVariant((prev) =>
+                              prev === v ? undefined : v,
+                            )
+                          }}
+                          activeOpacity={0.7}
+                          className={`px-3 py-2 rounded-xl border ${
+                            editVariant === v
+                              ? 'bg-indigo-600 border-indigo-500'
+                              : 'bg-zinc-950 border-zinc-800'
+                          }`}>
+                          <StyledText
+                            className={`text-xs font-bold ${
+                              editVariant === v ? 'text-white' : 'text-zinc-400'
+                            }`}>
+                            {v}
+                          </StyledText>
+                        </StyledTouchableOpacity>
+                      ))}
+                    </StyledView>
+                  </>
+                )}
+                <StyledText className="text-zinc-400 text-xs font-bold mb-1.5 uppercase tracking-wide">
+                  Reps
+                </StyledText>
+                <StyledTextInput
+                  testID="edit-log-reps"
+                  className="bg-zinc-950 border border-zinc-800 text-white p-3 rounded-xl mb-4 font-bold text-sm"
+                  keyboardType="number-pad"
+                  value={editReps}
+                  onChangeText={setEditReps}
+                  returnKeyType="done"
+                  onSubmitEditing={Keyboard.dismiss}
+                />
+                <StyledView className="flex-row justify-between items-center mb-1.5">
+                  <StyledText className="text-zinc-400 text-xs font-bold uppercase tracking-wide">
+                    Weight ({editWeightUnit})
+                  </StyledText>
+                  <StyledView className="flex-row bg-zinc-950 border border-zinc-800 rounded-lg overflow-hidden">
+                    {(['kg', 'plates'] as WeightUnit[]).map((unit) => (
                       <StyledTouchableOpacity
-                        key={v}
-                        testID={`edit-log-variant-${v}`}
-                        onPress={() =>
-                          setEditVariant((prev) => (prev === v ? undefined : v))
-                        }
+                        key={unit}
+                        testID={`edit-log-unit-${unit}`}
+                        onPress={() => setEditWeightUnit(unit)}
                         activeOpacity={0.7}
-                        className={`px-3 py-2 rounded-xl border ${
-                          editVariant === v
-                            ? 'bg-indigo-600 border-indigo-500'
-                            : 'bg-zinc-950 border-zinc-800'
+                        className={`px-3 py-1 ${
+                          editWeightUnit === unit ? 'bg-indigo-600' : ''
                         }`}>
                         <StyledText
-                          className={`text-xs font-bold ${
-                            editVariant === v ? 'text-white' : 'text-zinc-400'
+                          className={`text-[10px] font-black uppercase tracking-wider ${
+                            editWeightUnit === unit
+                              ? 'text-white'
+                              : 'text-zinc-500'
                           }`}>
-                          {v}
+                          {unit}
                         </StyledText>
                       </StyledTouchableOpacity>
                     ))}
                   </StyledView>
-                </>
-              )}
-              <StyledText className="text-zinc-400 text-xs font-bold mb-1.5 uppercase tracking-wide">
-                Reps
-              </StyledText>
-              <StyledTextInput
-                testID="edit-log-reps"
-                className="bg-zinc-950 border border-zinc-800 text-white p-3 rounded-xl mb-4 font-bold text-sm"
-                keyboardType="number-pad"
-                value={editReps}
-                onChangeText={setEditReps}
-                returnKeyType="done"
-                onSubmitEditing={Keyboard.dismiss}
-              />
-              <StyledView className="flex-row justify-between items-center mb-1.5">
-                <StyledText className="text-zinc-400 text-xs font-bold uppercase tracking-wide">
-                  Weight ({editWeightUnit})
-                </StyledText>
-                <StyledView className="flex-row bg-zinc-950 border border-zinc-800 rounded-lg overflow-hidden">
-                  {(['kg', 'plates'] as WeightUnit[]).map((unit) => (
-                    <StyledTouchableOpacity
-                      key={unit}
-                      testID={`edit-log-unit-${unit}`}
-                      onPress={() => setEditWeightUnit(unit)}
-                      activeOpacity={0.7}
-                      className={`px-3 py-1 ${
-                        editWeightUnit === unit ? 'bg-indigo-600' : ''
-                      }`}>
-                      <StyledText
-                        className={`text-[10px] font-black uppercase tracking-wider ${
-                          editWeightUnit === unit
-                            ? 'text-white'
-                            : 'text-zinc-500'
-                        }`}>
-                        {unit}
-                      </StyledText>
-                    </StyledTouchableOpacity>
-                  ))}
                 </StyledView>
-              </StyledView>
-              <StyledTextInput
-                testID="edit-log-weight"
-                className="bg-zinc-950 border border-zinc-800 text-white p-3 rounded-xl mb-4 font-bold text-sm"
-                keyboardType="decimal-pad"
-                value={editWeight}
-                onChangeText={setEditWeight}
-                returnKeyType="done"
-                onSubmitEditing={handleEditSave}
-                autoFocus={true}
-              />
-              <StyledView className="flex-row gap-3 mt-2">
+                <StyledTextInput
+                  testID="edit-log-weight"
+                  className="bg-zinc-950 border border-zinc-800 text-white p-3 rounded-xl mb-4 font-bold text-sm"
+                  keyboardType="decimal-pad"
+                  value={editWeight}
+                  onChangeText={setEditWeight}
+                  returnKeyType="done"
+                  onSubmitEditing={handleEditSave}
+                  autoFocus={true}
+                />
+                <StyledView className="flex-row gap-3 mt-2">
+                  <StyledTouchableOpacity
+                    onPress={handleEditClose}
+                    activeOpacity={0.7}
+                    className="flex-1 bg-zinc-800 border border-zinc-700 py-3 rounded-xl items-center">
+                    <StyledText className="text-zinc-300 font-bold text-sm">
+                      Cancel
+                    </StyledText>
+                  </StyledTouchableOpacity>
+                  <StyledTouchableOpacity
+                    testID="edit-log-save-button"
+                    onPress={handleEditSave}
+                    activeOpacity={0.7}
+                    className="flex-1 bg-indigo-600 py-3 rounded-xl items-center shadow-lg shadow-indigo-600/15">
+                    <StyledText className="text-white font-bold text-sm">
+                      Save
+                    </StyledText>
+                  </StyledTouchableOpacity>
+                </StyledView>
                 <StyledTouchableOpacity
-                  onPress={handleEditClose}
+                  onPress={handleDelete}
                   activeOpacity={0.7}
-                  className="flex-1 bg-zinc-800 border border-zinc-700 py-3 rounded-xl items-center">
-                  <StyledText className="text-zinc-300 font-bold text-sm">
-                    Cancel
+                  className="mt-4 bg-red-950/20 border border-red-900/30 py-2.5 rounded-xl items-center flex-row justify-center">
+                  <Trash2 color="#ef4444" size={16} />
+                  <StyledText className="text-red-500 font-bold text-xs ml-2 uppercase tracking-wider">
+                    Delete Entry
                   </StyledText>
                 </StyledTouchableOpacity>
-                <StyledTouchableOpacity
-                  testID="edit-log-save-button"
-                  onPress={handleEditSave}
-                  activeOpacity={0.7}
-                  className="flex-1 bg-indigo-600 py-3 rounded-xl items-center shadow-lg shadow-indigo-600/15">
-                  <StyledText className="text-white font-bold text-sm">
-                    Save
-                  </StyledText>
-                </StyledTouchableOpacity>
               </StyledView>
-              <StyledTouchableOpacity
-                onPress={handleDelete}
-                activeOpacity={0.7}
-                className="mt-4 bg-red-950/20 border border-red-900/30 py-2.5 rounded-xl items-center flex-row justify-center">
-                <Trash2 color="#ef4444" size={16} />
-                <StyledText className="text-red-500 font-bold text-xs ml-2 uppercase tracking-wider">
-                  Delete Entry
-                </StyledText>
-              </StyledTouchableOpacity>
-            </StyledView>
+            </ScrollView>
           </StyledBlurView>
         </KeyboardAvoidingView>
       </Modal>

@@ -1,3 +1,4 @@
+import { analyticsSet, emptyEquipment } from '../utils/equipment'
 import { useReducer, useCallback, useMemo } from 'react'
 import type { User as FirebaseUser } from 'firebase/auth'
 import type {
@@ -97,6 +98,7 @@ export const useAnalytics = (dataHook: DataHook): AnalyticsHook => {
   const [state, dispatch] = useReducer(analyticsReducer, initialState)
 
   const { fetchFullHistory } = dataHook
+  const equipment = dataHook.settings?.equipment ?? emptyEquipment
 
   const refreshAnalytics = useCallback(
     async (user: FirebaseUser | null) => {
@@ -104,7 +106,9 @@ export const useAnalytics = (dataHook: DataHook): AnalyticsHook => {
 
       try {
         // Fetch all history for last 90 days
-        const fullHistory = await fetchFullHistory(user, 90)
+        const fullHistory = (await fetchFullHistory(user, 90)).map((s) =>
+          analyticsSet(equipment, s),
+        )
 
         // Calculate all analytics and dispatch a single update
         dispatch({
@@ -126,7 +130,7 @@ export const useAnalytics = (dataHook: DataHook): AnalyticsHook => {
         })
       }
     },
-    [fetchFullHistory],
+    [fetchFullHistory, equipment],
   )
 
   const getExerciseTrends = useCallback(

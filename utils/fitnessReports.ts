@@ -1,3 +1,4 @@
+import { equipmentLabel } from './equipment'
 import type {
   WorkoutSet,
   WeightLog,
@@ -19,11 +20,16 @@ export const dayLabel = (key: string) =>
     month: 'short',
     day: 'numeric',
   })
-export const movement = (s: WorkoutSet) =>
-  s.exerciseName + (s.variant ? ' · ' + s.variant : '')
+export const movement = (s: WorkoutSet) => equipmentLabel(s)
 const dayOf = (s: WorkoutSet) => toLocalYMD(s.date.toDate())
 const groupKey = (s: WorkoutSet) =>
-  JSON.stringify([s.exerciseId, s.variant || '', getSetUnit(s)])
+  JSON.stringify([
+    s.exerciseId,
+    s.variant || '',
+    s.gym || '',
+    s.machine || '',
+    getSetUnit(s),
+  ])
 
 export function shiftDay(key: string, days: number) {
   const date = parseLocalYMD(key)
@@ -206,14 +212,12 @@ export function weekReport(
         rows,
         history.filter((s) => dayOf(s) < from),
       ),
-      sessions: [...sessions]
-        .reverse()
-        .map(([key, sets]) => ({
-          key,
-          day: dayOf(sets[0]),
-          id: sets[0].workoutId,
-          sets,
-        })),
+      sessions: [...sessions].reverse().map(([key, sets]) => ({
+        key,
+        day: dayOf(sets[0]),
+        id: sets[0].workoutId,
+        sets,
+      })),
     }
   }
   return { current: period(start), previous: period(shiftDay(start, -7)) }

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import {
   Modal,
+  ScrollView,
   View,
   Text,
   TextInput,
@@ -34,6 +35,7 @@ interface AddSetDetailsModalProps {
   ) => void
   initialReps: number
   exerciseName?: string
+  locationForVariant?: (variant?: string) => string
   // Default unit for this exercise (from the routine config); the user can
   // still switch units for an individual set.
   defaultWeightUnit?: WeightUnit
@@ -50,6 +52,7 @@ const AddSetDetailsModal: React.FC<AddSetDetailsModalProps> = ({
   onSubmit,
   initialReps,
   exerciseName,
+  locationForVariant,
   defaultWeightUnit = 'kg',
   variants,
   defaultVariant,
@@ -109,99 +112,109 @@ const AddSetDetailsModal: React.FC<AddSetDetailsModalProps> = ({
           <StyledKeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
             className="flex-1 justify-center items-center">
-            <StyledView className="bg-gray-800 p-6 rounded-lg w-11/12">
-              <StyledText
-                className={`text-white text-2xl font-bold text-center ${exerciseName ? 'mb-1' : 'mb-4'}`}>
-                Set Complete
-              </StyledText>
-              {exerciseName ? (
+            <ScrollView
+              style={{ width: '100%', flexGrow: 0 }}
+              contentContainerStyle={{ alignItems: 'center' }}
+              keyboardShouldPersistTaps="handled">
+              <StyledView className="bg-gray-800 p-6 rounded-lg w-11/12">
                 <StyledText
-                  className="text-indigo-400 text-lg font-semibold mb-4 text-center"
-                  testID="set-complete-exercise-name">
-                  {exerciseName}
+                  className={`text-white text-2xl font-bold text-center ${exerciseName ? 'mb-1' : 'mb-4'}`}>
+                  Set Complete
                 </StyledText>
-              ) : null}
-              {variants && variants.length > 0 ? (
-                <>
-                  <StyledText className="text-gray-300 mb-2">
-                    Variant
+                {exerciseName ? (
+                  <StyledText
+                    className="text-indigo-400 text-lg font-semibold mb-4 text-center"
+                    testID="set-complete-exercise-name">
+                    {exerciseName}
                   </StyledText>
-                  <StyledView className="flex-row flex-wrap gap-2 mb-4">
-                    {variants.map((v) => (
+                ) : null}
+                {!!locationForVariant?.(variant) && (
+                  <StyledText className="text-center text-zinc-300 mb-3">
+                    {locationForVariant(variant)}
+                  </StyledText>
+                )}
+                {variants && variants.length > 0 ? (
+                  <>
+                    <StyledText className="text-gray-300 mb-2">
+                      Variant
+                    </StyledText>
+                    <StyledView className="flex-row flex-wrap gap-2 mb-4">
+                      {variants.map((v) => (
+                        <StyledTouchableOpacity
+                          key={v}
+                          testID={`variant-option-${v}`}
+                          onPress={() =>
+                            setVariant((prev) => (prev === v ? undefined : v))
+                          }
+                          activeOpacity={0.7}
+                          className={`px-3 py-2 rounded-lg border ${
+                            variant === v
+                              ? 'bg-indigo-600 border-indigo-500'
+                              : 'bg-gray-700 border-gray-600'
+                          }`}>
+                          <StyledText
+                            className={`text-sm font-semibold ${
+                              variant === v ? 'text-white' : 'text-gray-300'
+                            }`}>
+                            {v}
+                          </StyledText>
+                        </StyledTouchableOpacity>
+                      ))}
+                    </StyledView>
+                  </>
+                ) : null}
+                <StyledText className="text-gray-300 mb-2">Reps</StyledText>
+                <StyledTextInput
+                  className="bg-gray-700 text-white p-3 rounded-lg mb-4 text-lg"
+                  keyboardType="number-pad"
+                  value={reps}
+                  onChangeText={setReps}
+                  returnKeyType="done"
+                  onSubmitEditing={Keyboard.dismiss}
+                  testID="reps-input"
+                />
+                <StyledView className="flex-row justify-between items-center mb-2">
+                  <StyledText className="text-gray-300">
+                    Weight ({weightUnit})
+                  </StyledText>
+                  <StyledView className="flex-row bg-gray-700 rounded-lg overflow-hidden">
+                    {(['kg', 'plates'] as WeightUnit[]).map((unit) => (
                       <StyledTouchableOpacity
-                        key={v}
-                        testID={`variant-option-${v}`}
-                        onPress={() =>
-                          setVariant((prev) => (prev === v ? undefined : v))
-                        }
+                        key={unit}
+                        testID={`weight-unit-${unit}`}
+                        onPress={() => setWeightUnit(unit)}
                         activeOpacity={0.7}
-                        className={`px-3 py-2 rounded-lg border ${
-                          variant === v
-                            ? 'bg-indigo-600 border-indigo-500'
-                            : 'bg-gray-700 border-gray-600'
+                        className={`px-3 py-1.5 ${
+                          weightUnit === unit ? 'bg-indigo-600' : ''
                         }`}>
                         <StyledText
-                          className={`text-sm font-semibold ${
-                            variant === v ? 'text-white' : 'text-gray-300'
+                          className={`text-xs font-bold uppercase ${
+                            weightUnit === unit ? 'text-white' : 'text-gray-400'
                           }`}>
-                          {v}
+                          {unit}
                         </StyledText>
                       </StyledTouchableOpacity>
                     ))}
                   </StyledView>
-                </>
-              ) : null}
-              <StyledText className="text-gray-300 mb-2">Reps</StyledText>
-              <StyledTextInput
-                className="bg-gray-700 text-white p-3 rounded-lg mb-4 text-lg"
-                keyboardType="number-pad"
-                value={reps}
-                onChangeText={setReps}
-                returnKeyType="done"
-                onSubmitEditing={Keyboard.dismiss}
-                testID="reps-input"
-              />
-              <StyledView className="flex-row justify-between items-center mb-2">
-                <StyledText className="text-gray-300">
-                  Weight ({weightUnit})
-                </StyledText>
-                <StyledView className="flex-row bg-gray-700 rounded-lg overflow-hidden">
-                  {(['kg', 'plates'] as WeightUnit[]).map((unit) => (
-                    <StyledTouchableOpacity
-                      key={unit}
-                      testID={`weight-unit-${unit}`}
-                      onPress={() => setWeightUnit(unit)}
-                      activeOpacity={0.7}
-                      className={`px-3 py-1.5 ${
-                        weightUnit === unit ? 'bg-indigo-600' : ''
-                      }`}>
-                      <StyledText
-                        className={`text-xs font-bold uppercase ${
-                          weightUnit === unit ? 'text-white' : 'text-gray-400'
-                        }`}>
-                        {unit}
-                      </StyledText>
-                    </StyledTouchableOpacity>
-                  ))}
                 </StyledView>
+                <StyledTextInput
+                  className="bg-gray-700 text-white p-3 rounded-lg mb-4 text-lg"
+                  keyboardType="decimal-pad"
+                  value={weight}
+                  onChangeText={setWeight}
+                  returnKeyType="done"
+                  onSubmitEditing={Keyboard.dismiss}
+                  autoFocus={true}
+                  testID="weight-input"
+                />
+                <Button
+                  title={isSubmitting ? 'Saving...' : 'Save'}
+                  onPress={handleSubmit}
+                  color="#4F46E5"
+                  disabled={isSubmitting}
+                />
               </StyledView>
-              <StyledTextInput
-                className="bg-gray-700 text-white p-3 rounded-lg mb-4 text-lg"
-                keyboardType="decimal-pad"
-                value={weight}
-                onChangeText={setWeight}
-                returnKeyType="done"
-                onSubmitEditing={Keyboard.dismiss}
-                autoFocus={true}
-                testID="weight-input"
-              />
-              <Button
-                title={isSubmitting ? 'Saving...' : 'Save'}
-                onPress={handleSubmit}
-                color="#4F46E5"
-                disabled={isSubmitting}
-              />
-            </StyledView>
+            </ScrollView>
           </StyledKeyboardAvoidingView>
         </StyledSafeAreaView>
       </StyledBlurView>

@@ -167,6 +167,7 @@ const persistPendingOps = (ops: PendingOp[]) => {
 
 // Interfaces
 export interface Settings {
+  equipment?: import('../utils/equipment').Equipment
   countdownSeconds: number
   restSeconds: number
   maxReps: number
@@ -221,6 +222,8 @@ export interface HistoryEntryUpdates {
   reps?: number
   weight?: number
   weightUnit?: WeightUnit
+  gym?: string
+  machine?: string
   variant?: string | null
 }
 
@@ -311,6 +314,7 @@ export interface DataHook {
     user: FirebaseUser | null,
     exerciseId: string,
     limitCount?: number,
+    enoughHistory?: (rows: WorkoutSet[]) => boolean,
   ) => Promise<WorkoutSet[]>
   fetchWeightLogs: (user: FirebaseUser | null) => Promise<WeightLog[]>
   addWeightLog: (
@@ -1663,6 +1667,7 @@ export const useData = (): DataHook => {
       user: FirebaseUser | null,
       exerciseId: string,
       limitCount: number = 40,
+      enoughHistory?: (rows: WorkoutSet[]) => boolean,
     ): Promise<WorkoutSet[]> => {
       if (!exerciseId) return []
 
@@ -1674,17 +1679,33 @@ export const useData = (): DataHook => {
             user.uid,
             'history',
           )
-          const q = query(
+          // Page past unrelated gyms and machines so a less frequently used
+          // setup still has a last session. Keep the existing composite index.
+          const base = query(
             historyCollectionRef,
             where('exerciseId', '==', exerciseId),
             orderBy('date', 'desc'),
             limit(limitCount),
           )
-          const querySnapshot = await getDocs(q)
-          return querySnapshot.docs.map((doc) => ({
-            id: doc.id,
-            ...doc.data(),
-          })) as WorkoutSet[]
+          let page = await getDocs(base)
+          const rows: WorkoutSet[] = []
+          while (true) {
+            for (const doc of page.docs) {
+              const row = { id: doc.id, ...doc.data() } as WorkoutSet
+              rows.push(row)
+            }
+            if (
+              !enoughHistory ||
+              enoughHistory(rows) ||
+              page.docs.length < limitCount ||
+              !page.docs.length
+            )
+              break
+            page = await getDocs(
+              query(base, startAfter(page.docs[page.docs.length - 1])),
+            )
+          }
+          return rows
         } catch (e) {
           console.error('Failed to fetch recent exercise sets', e)
           return []
@@ -1709,7 +1730,7 @@ export const useData = (): DataHook => {
             (a: WorkoutSet, b: WorkoutSet) =>
               b.date.toMillis() - a.date.toMillis(),
           )
-          .slice(0, limitCount) as WorkoutSet[]
+          .slice(0, enoughHistory ? undefined : limitCount) as WorkoutSet[]
       } catch (e) {
         console.error('Failed to fetch guest recent exercise sets', e)
         return []

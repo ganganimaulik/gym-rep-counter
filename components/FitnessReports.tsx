@@ -1,3 +1,4 @@
+import { comparisonGym, emptyEquipment } from '../utils/equipment'
 import React, { useEffect, useMemo, useState } from 'react'
 import {
   ScrollView,
@@ -61,8 +62,12 @@ function useReport({ data, user, today }: Props) {
     }
   }, [fetchFullHistory, user, today, attempt])
   const history = useMemo(
-    () => reportHistory(past ?? [], todaysCompletions, today),
-    [past, todaysCompletions, today],
+    () =>
+      reportHistory(past ?? [], todaysCompletions, today).map((s) => ({
+        ...s,
+        gym: comparisonGym(data.settings?.equipment ?? emptyEquipment, s),
+      })),
+    [past, todaysCompletions, today, data.settings?.equipment],
   )
   const status = failed ? (
     <Button accessibilityRole="button" onPress={() => retry((v) => v + 1)}>
@@ -162,7 +167,12 @@ function Highs({ highs }: { highs: ReturnType<typeof loadHighs> }) {
 function ExerciseList({ sets }: { sets: WorkoutSet[] }) {
   const groups = new Map<string, WorkoutSet[]>()
   for (const s of sets) {
-    const key = JSON.stringify([s.exerciseId, s.variant ?? ''])
+    const key = JSON.stringify([
+      s.exerciseId,
+      s.variant ?? '',
+      s.gym,
+      s.machine,
+    ])
     const rows = groups.get(key) ?? []
     rows.push(s)
     groups.set(key, rows)

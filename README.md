@@ -16,6 +16,14 @@ Supported platforms: **iOS** (native build with Live Activity), **Android** (nat
 
 ---
 
+## Tracking different equipment
+
+On the Workout screen, select a **Gym**, then open **Variation** to add options such as Barbell Press, Dumbbell Press and Machine Press to one Chest Press exercise. Use **Machine** to name individual machines at that gym. Switching equipment keeps your set number and routine intact.
+
+The app remembers the last gym, the variation for each exercise at that gym and the machine for each variation. Under **Variation**, you can change whether weights and records are shared across gyms. The app recognizes common free-weight and bodyweight labels and shares them by default. Named machines always have their own history.
+
+Older sets stay unassigned. If they all came from one place, select that gym and reopen **Gym** to assign untagged history. This setting is reversible. For a mix of gyms, edit individual sets in **History**.
+
 ## Prerequisites
 
 - **Node.js**: Recommended Node.js v18.x or v20.x+.

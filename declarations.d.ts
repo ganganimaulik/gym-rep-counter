@@ -12,6 +12,8 @@ export interface WorkoutSet {
   reps: number
   weight: number
   weightUnit?: WeightUnit
+  gym?: string
+  machine?: string
   variant?: string // e.g. "Standing" vs "Sitting" calf raise
   set: number
   startTime?: Timestamp | null // When the set started (optional for backward compat)

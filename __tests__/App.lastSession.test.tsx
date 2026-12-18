@@ -1,5 +1,6 @@
 import React from 'react'
-import { render, waitFor } from '@testing-library/react-native'
+import { emptyEquipment, machineKey } from '../utils/equipment'
+import { fireEvent, render, waitFor } from '@testing-library/react-native'
 // See App.dynamicSets.test.tsx: re-throw effect errors so their real stack
 // surfaces instead of "window.dispatchEvent is not a function".
 ;(global as any).window = (global as any).window || {}
@@ -153,6 +154,7 @@ const mockWorkoutTimerValue: any = {
   addCountdownTime: jest.fn(),
   endSet: jest.fn(),
   runNextSet: jest.fn(),
+  restAfterQuickSet: jest.fn(),
 }
 jest.mock('../hooks/useWorkoutTimer', () => ({
   useWorkoutTimer: (...args: any[]) => {
@@ -309,5 +311,36 @@ describe('App — last session panel', () => {
     expect(getByTestId('set-tracker-button-3')).toBeTruthy()
     expect(queryByTestId('last-session-panel')).toBeNull()
     expect(mockTimerCapture.lastSetSummaryFor(1)).toBe('')
+  })
+
+  it('uses only the selected machine for quick log, lock screen and saved sets', async () => {
+    const key = machineKey('ex1', 'East')
+    mockDataHookValue.settings.equipment = {
+      ...emptyEquipment,
+      gym: 'East',
+      gyms: ['East', 'West'],
+      machines: { [key]: ['Blue', 'Red'] },
+      selected: { [key]: 'Blue' },
+    }
+    mockDataHookValue.fetchRecentExerciseSets.mockResolvedValue([
+      { ...setDaysAgo(1, 1, 90, 10), gym: 'West', machine: 'Blue' },
+      { ...setDaysAgo(2, 1, 80, 10), gym: 'East', machine: 'Red' },
+      { ...setDaysAgo(3, 1, 45, 10), gym: 'East', machine: 'Blue' },
+    ])
+    mockDataHookValue.addHistoryEntry.mockResolvedValueOnce('saved')
+    const screen = await renderActive()
+    await waitFor(() =>
+      expect(screen.getByTestId('quick-weight').props.value).toBe('45'),
+    )
+    expect(mockTimerCapture.lastSetSummaryFor(1)).toBe('45 kg × 10')
+    fireEvent.press(screen.getByTestId('quick-log'))
+    await waitFor(() =>
+      expect(mockDataHookValue.addHistoryEntry.mock.calls[0][0]).toMatchObject({
+        gym: 'East',
+        machine: 'Blue',
+        weight: 45,
+      }),
+    )
+    delete mockDataHookValue.settings.equipment
   })
 })
