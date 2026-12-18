@@ -81,3 +81,41 @@ it('combines free weight records across gyms unless opted out', () => {
     4,
   )
 })
+
+it('inherits equipment from the exercise for posture variants but respects equipment variants and overrides', () => {
+  const curl = {
+    exerciseId: 'curl',
+    exerciseName: 'Dumbbell Curl',
+    variant: 'Standing',
+  }
+  const sameAcrossGyms = (set: typeof curl, equipment = e) =>
+    loadKey(equipment, { ...set, gym: 'East' }) ===
+    loadKey(equipment, { ...set, gym: 'West' })
+  expect(sameAcrossGyms(curl)).toBe(true)
+  expect(sameAcrossGyms({ ...curl, variant: 'Cable' })).toBe(false)
+  expect(
+    sameAcrossGyms({
+      ...curl,
+      exerciseName: 'Machine Curl',
+      variant: 'Dumbbell',
+    }),
+  ).toBe(true)
+  expect(
+    sameAcrossGyms(curl, {
+      ...e,
+      sharing: { [movementKey('curl', 'Standing')]: false },
+    }),
+  ).toBe(false)
+})
+
+it('keeps new No gym sets out of subsequent legacy assignments', () => {
+  const logged = {
+    exerciseId: 'press',
+    exerciseName: 'Chest press',
+    ...locationFields(emptyEquipment, 'press'),
+  }
+  expect(logged.gym).toBe('')
+  expect(loadKey({ ...e, legacyGym: 'West' }, logged)).toEqual(
+    loadKey(e, logged),
+  )
+})

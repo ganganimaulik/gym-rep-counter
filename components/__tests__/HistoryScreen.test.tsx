@@ -1,5 +1,6 @@
 import React from 'react'
 import { render, fireEvent, waitFor } from '@testing-library/react-native'
+import { emptyEquipment, machineKey } from '../../utils/equipment'
 import HistoryScreen from '../HistoryScreen'
 
 // Mock dependencies
@@ -37,6 +38,79 @@ describe('HistoryScreen', () => {
       historyVersion: 0,
       workouts: [],
     }
+  })
+
+  async function editLocation(
+    initial: { gym?: string; machine?: string },
+    option?: string,
+  ) {
+    mockDataHook.settings = {
+      equipment: {
+        ...emptyEquipment,
+        gyms: ['East', 'West'],
+        legacyGym: 'East',
+        machines: { [machineKey('press', 'East')]: ['Blue'] },
+      },
+    }
+    mockDataHook.fetchHistory.mockResolvedValueOnce([
+      {
+        id: 'h1',
+        exerciseId: 'press',
+        exerciseName: 'Chest Press',
+        reps: 10,
+        weight: 45,
+        date: createMockTimestamp(new Date()),
+        ...initial,
+      },
+    ])
+    const screen = render(
+      <HistoryScreen visible user={mockUser} dataHook={mockDataHook} />,
+    )
+    fireEvent.press(await screen.findByText('Chest Press'))
+    if (option) fireEvent.press(screen.getByText(option))
+    else {
+      fireEvent.changeText(screen.getByTestId('edit-log-reps'), '12')
+      fireEvent.changeText(screen.getByTestId('edit-log-weight'), '50')
+    }
+    fireEvent.press(screen.getByTestId('edit-log-save-button'))
+    await waitFor(() =>
+      expect(mockDataHook.updateHistoryEntry).toHaveBeenCalled(),
+    )
+    return mockDataHook.updateHistoryEntry.mock.calls[0][1]
+  }
+
+  it('keeps the gym inherited when editing reps and weight on a legacy machine set', async () => {
+    const changes = await editLocation({ machine: 'Blue' })
+    expect(changes).toMatchObject({ reps: 12, weight: 50 })
+    expect(changes).not.toHaveProperty('gym')
+    expect(changes).not.toHaveProperty('machine')
+  })
+
+  it('pins the inherited gym when explicitly selected on a legacy machine set', async () => {
+    expect(await editLocation({ machine: 'Blue' }, 'East')).toMatchObject({
+      gym: 'East',
+    })
+  })
+
+  it('pins the assumed gym when assigning a machine to an untagged set', async () => {
+    expect(await editLocation({}, 'Blue')).toMatchObject({
+      gym: 'East',
+      machine: 'Blue',
+    })
+  })
+
+  it('preserves the machine when tapping the current gym again', async () => {
+    const initial = { gym: 'East', machine: 'Blue' }
+    expect({
+      ...initial,
+      ...(await editLocation(initial, 'East')),
+    }).toMatchObject(initial)
+  })
+
+  it('clears the machine when moving to a different gym', async () => {
+    expect(
+      await editLocation({ gym: 'East', machine: 'Blue' }, 'West'),
+    ).toMatchObject({ gym: 'West', machine: '' })
   })
 
   it('renders no history message when empty', async () => {

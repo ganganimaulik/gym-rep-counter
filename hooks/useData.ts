@@ -314,7 +314,7 @@ export interface DataHook {
     user: FirebaseUser | null,
     exerciseId: string,
     limitCount?: number,
-    enoughHistory?: (rows: WorkoutSet[]) => boolean,
+    enoughHistory?: (rows: WorkoutSet[], fromCache: boolean) => boolean,
   ) => Promise<WorkoutSet[]>
   fetchWeightLogs: (user: FirebaseUser | null) => Promise<WeightLog[]>
   addWeightLog: (
@@ -1667,74 +1667,74 @@ export const useData = (): DataHook => {
       user: FirebaseUser | null,
       exerciseId: string,
       limitCount: number = 40,
-      enoughHistory?: (rows: WorkoutSet[]) => boolean,
+      enoughHistory?: (rows: WorkoutSet[], fromCache: boolean) => boolean,
     ): Promise<WorkoutSet[]> => {
       if (!exerciseId) return []
 
       if (user) {
-        try {
-          const historyCollectionRef = collection(
-            db,
-            'users',
-            user.uid,
-            'history',
-          )
-          // Page past unrelated gyms and machines so a less frequently used
-          // setup still has a last session. Keep the existing composite index.
-          const base = query(
-            historyCollectionRef,
-            where('exerciseId', '==', exerciseId),
-            orderBy('date', 'desc'),
-            limit(limitCount),
-          )
-          let page = await getDocs(base)
-          const rows: WorkoutSet[] = []
-          while (true) {
-            for (const doc of page.docs) {
-              const row = { id: doc.id, ...doc.data() } as WorkoutSet
-              rows.push(row)
-            }
-            if (
-              !enoughHistory ||
-              enoughHistory(rows) ||
-              page.docs.length < limitCount ||
-              !page.docs.length
-            )
-              break
-            page = await getDocs(
-              query(base, startAfter(page.docs[page.docs.length - 1])),
-            )
+        const historyCollectionRef = collection(
+          db,
+          'users',
+          user.uid,
+          'history',
+        )
+        // Page past unrelated gyms and machines so a less frequently used
+        // setup still has a last session. Keep the existing composite index.
+        const base = query(
+          historyCollectionRef,
+          where('exerciseId', '==', exerciseId),
+          orderBy('date', 'desc'),
+          limit(limitCount),
+        )
+        let page = await getDocs(base)
+        const fromCache = !!page.metadata?.fromCache
+        const rows: WorkoutSet[] = []
+        while (true) {
+          // A cursor from a partial cache can skip newer server rows. Retry
+          // from the first page if the source changes in either direction.
+          if (!!page.metadata?.fromCache !== fromCache) {
+            throw new Error('History source changed during pagination')
           }
-          return rows
-        } catch (e) {
-          console.error('Failed to fetch recent exercise sets', e)
-          return []
+          // An offline cache miss cannot confirm that the user has no sets.
+          if (fromCache && !page.docs.length && !rows.length) {
+            throw new Error('Recent history unavailable offline')
+          }
+          for (const doc of page.docs) {
+            const row = { id: doc.id, ...doc.data() } as WorkoutSet
+            rows.push(row)
+          }
+          if (
+            !enoughHistory ||
+            enoughHistory(rows, fromCache) ||
+            page.docs.length < limitCount ||
+            !page.docs.length
+          )
+            break
+          page = await getDocs(
+            query(base, startAfter(page.docs[page.docs.length - 1])),
+          )
         }
+        return rows
       }
 
-      try {
-        const savedHistoryRaw = await AsyncStorage.getItem('guestHistory')
-        if (!savedHistoryRaw) return []
-        const parsed = JSON.parse(savedHistoryRaw)
-        if (!Array.isArray(parsed)) return []
-        return parsed
-          .filter(
-            (item: SerializedWorkoutSetData) =>
-              item?.exerciseId === exerciseId && item?.date,
-          )
-          .map((item: SerializedWorkoutSetData) => ({
-            ...item,
-            date: new Timestamp(item.date.seconds, item.date.nanoseconds),
-          }))
-          .sort(
-            (a: WorkoutSet, b: WorkoutSet) =>
-              b.date.toMillis() - a.date.toMillis(),
-          )
-          .slice(0, enoughHistory ? undefined : limitCount) as WorkoutSet[]
-      } catch (e) {
-        console.error('Failed to fetch guest recent exercise sets', e)
-        return []
-      }
+      const savedHistoryRaw = await AsyncStorage.getItem('guestHistory')
+      if (savedHistoryRaw === null) return []
+      const parsed = JSON.parse(savedHistoryRaw)
+      if (!Array.isArray(parsed)) throw new Error('Invalid guest history')
+      return parsed
+        .filter(
+          (item: SerializedWorkoutSetData) =>
+            item?.exerciseId === exerciseId && item?.date,
+        )
+        .map((item: SerializedWorkoutSetData) => ({
+          ...item,
+          date: new Timestamp(item.date.seconds, item.date.nanoseconds),
+        }))
+        .sort(
+          (a: WorkoutSet, b: WorkoutSet) =>
+            b.date.toMillis() - a.date.toMillis(),
+        )
+        .slice(0, enoughHistory ? undefined : limitCount) as WorkoutSet[]
     },
     [],
   )

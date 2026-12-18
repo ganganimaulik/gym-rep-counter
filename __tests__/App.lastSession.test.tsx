@@ -313,6 +313,77 @@ describe('App — last session panel', () => {
     expect(mockTimerCapture.lastSetSummaryFor(1)).toBe('')
   })
 
+  it('offers retry after a failed load and only reports empty history after success', async () => {
+    mockDataHookValue.settings.equipment = {
+      ...emptyEquipment,
+      gym: 'East',
+      gyms: ['East'],
+    }
+    try {
+      mockDataHookValue.fetchRecentExerciseSets.mockRejectedValueOnce(
+        new Error('offline'),
+      )
+      const ui = await renderActive()
+      const retry = await ui.findByText('History unavailable. Tap to retry.')
+      expect(ui.queryByText(/No previous session/)).toBeNull()
+      fireEvent.press(retry)
+      expect(await ui.findByText(/No previous session/)).toBeTruthy()
+      expect(ui.queryByText(/History unavailable/)).toBeNull()
+    } finally {
+      delete mockDataHookValue.settings.equipment
+    }
+  })
+
+  it.each([undefined, 'West', 'East'])(
+    'keeps a cache miss unresolved after a later page from %s',
+    async (nextGym) => {
+      mockDataHookValue.settings.equipment = {
+        ...emptyEquipment,
+        gym: 'East',
+        gyms: ['East', 'West'],
+      }
+      try {
+        const cached = [{ ...setDaysAgo(1, 1, 80, 8), gym: 'West' }]
+        mockDataHookValue.fetchRecentExerciseSets.mockImplementationOnce(
+          async (
+            _user: unknown,
+            _id: string,
+            _limit: number,
+            enough: (rows: typeof cached, fromCache: boolean) => boolean,
+          ) => {
+            enough(cached, true)
+            if (nextGym) {
+              const combined = [
+                ...cached,
+                { ...setDaysAgo(2, 1, 40, 8), gym: nextGym },
+              ]
+              enough(combined, false)
+              return combined
+            }
+            return cached
+          },
+        )
+        const ui = await renderActive()
+        expect(
+          await ui.findByText('History unavailable. Tap to retry.'),
+        ).toBeTruthy()
+        expect(ui.queryByText(/No previous session/)).toBeNull()
+        expect(ui.queryByTestId('last-session-panel')).toBeNull()
+        expect(ui.getByTestId('quick-weight').props.value).toBe('')
+        expect(mockTimerCapture.lastSetSummaryFor(1)).toBe('')
+        mockDataHookValue.fetchRecentExerciseSets.mockResolvedValueOnce([
+          { ...setDaysAgo(1, 1, 55, 8), gym: 'East' },
+        ])
+        fireEvent.press(ui.getByText('History unavailable. Tap to retry.'))
+        await waitFor(() =>
+          expect(ui.getByTestId('quick-weight').props.value).toBe('55'),
+        )
+      } finally {
+        delete mockDataHookValue.settings.equipment
+      }
+    },
+  )
+
   it('uses only the selected machine for quick log, lock screen and saved sets', async () => {
     const key = machineKey('ex1', 'East')
     mockDataHookValue.settings.equipment = {

@@ -12,7 +12,7 @@ export interface WorkoutSet {
   reps: number
   weight: number
   weightUnit?: WeightUnit
-  gym?: string
+  gym?: string // Empty means No gym. Only missing values inherit the legacy gym.
   machine?: string
   variant?: string // e.g. "Standing" vs "Sitting" calf raise
   set: number

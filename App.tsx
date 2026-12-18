@@ -162,7 +162,10 @@ const App: React.FC = () => {
   // Recent sets for the active exercise, newest first — the source for the
   // "Last Time" panel and the last-set line on the Live Activity. Refetched
   // when the exercise or date changes, and after visiting History.
-  const [historyReady, setHistoryReady] = useState(false)
+  const [historyStatus, setHistoryStatus] = useState<
+    'loading' | 'ready' | 'failed'
+  >('loading')
+  const [historyAttempt, retryHistory] = useState(0)
   const [recentExerciseSets, setRecentExerciseSets] = useState<WorkoutSet[]>([])
 
   // Custom Hooks
@@ -284,16 +287,17 @@ const App: React.FC = () => {
       setRecentExerciseSets((prev) => (prev.length === 0 ? prev : []))
       return
     }
-    setHistoryReady(false)
+    setHistoryStatus('loading')
     setRecentExerciseSets([])
     let cancelled = false
+    let cacheMiss = false
     const request =
       equipment !== emptyEquipment || activeExercise?.variants?.length
         ? fetchRecentExerciseSets(
             userRef.current,
             activeExerciseId,
             40,
-            (rows) => {
+            (rows, fromCache) => {
               if (cancelled) return true
               // Seeing a third day ensures the two sessions used by progression
               // are complete even when the page ends halfway through a day.
@@ -301,6 +305,8 @@ const App: React.FC = () => {
                 (s) => loadKey(equipment, s) === scope,
               )
               const latest = selectLastSession(matched, todayKey)
+              // Older pages cannot fill gaps in a cached page from another gym.
+              cacheMiss ||= fromCache && !latest
               const prior = latest && selectLastSession(matched, latest.dateKey)
               return !!prior && !!selectLastSession(matched, prior.dateKey)
             },
@@ -311,11 +317,13 @@ const App: React.FC = () => {
         // A fast exercise switch can resolve out of order — drop stale results
         // rather than showing another exercise's numbers.
         if (!cancelled) {
-          setRecentExerciseSets(sets)
-          setHistoryReady(true)
+          if (!cacheMiss) setRecentExerciseSets(sets)
+          setHistoryStatus(cacheMiss ? 'failed' : 'ready')
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        if (!cancelled) setHistoryStatus('failed')
+      })
     return () => {
       cancelled = true
     }
@@ -328,6 +336,7 @@ const App: React.FC = () => {
     fetchRecentExerciseSets,
     todayKey,
     viewingHistory,
+    historyAttempt,
   ])
 
   const scopedSets = useMemo(
@@ -1370,8 +1379,18 @@ const App: React.FC = () => {
                   todayKey={todayKey}
                 />
               )}
+              {!workoutDone && current && historyStatus === 'failed' && (
+                <StyledTouchableOpacity
+                  accessibilityRole="button"
+                  className="py-2"
+                  onPress={() => retryHistory((attempt) => attempt + 1)}>
+                  <StyledText className="text-sm text-amber-400">
+                    History unavailable. Tap to retry.
+                  </StyledText>
+                </StyledTouchableOpacity>
+              )}
               {!workoutDone &&
-                historyReady &&
+                historyStatus === 'ready' &&
                 !lastSession &&
                 (current?.gym || current?.machine || current?.variant) && (
                   <StyledText className="text-sm text-zinc-400">

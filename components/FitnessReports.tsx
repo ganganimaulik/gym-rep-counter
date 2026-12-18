@@ -170,8 +170,8 @@ function ExerciseList({ sets }: { sets: WorkoutSet[] }) {
     const key = JSON.stringify([
       s.exerciseId,
       s.variant ?? '',
-      s.gym,
-      s.machine,
+      s.gym ?? '',
+      s.machine ?? '',
     ])
     const rows = groups.get(key) ?? []
     rows.push(s)

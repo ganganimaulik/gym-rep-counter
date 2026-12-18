@@ -27,12 +27,20 @@ export const movementKey = (id: string, variant?: string) =>
 export const machineKey = (id: string, gym: string, variant?: string) =>
   JSON.stringify([id, gym, variant || ''])
 
+// A posture such as Standing leaves equipment unspecified. An explicit
+// equipment variation such as Cable takes precedence over the exercise name.
+function inferSharing(label: string): boolean | undefined {
+  if (/\b(smith|machines?|cables?)\b/i.test(label)) return false
+  if (/\b(dumbbells?|barbells?|db|bb|bodyweight)\b/i.test(label)) return true
+  return undefined
+}
+
 export function sharesLoad(e: Equipment, s: Movement) {
-  const label = s.variant || s.exerciseName
   return (
     e.sharing[movementKey(s.exerciseId, s.variant)] ??
-    (/\b(dumbbells?|barbells?|db|bb|bodyweight)\b/i.test(label) &&
-      !/\b(smith|machine|cable)\b/i.test(label))
+    inferSharing(s.variant ?? '') ??
+    inferSharing(s.exerciseName) ??
+    false
   )
 }
 
@@ -101,7 +109,7 @@ export function preferenceKey(
 export function locationFields(e: Equipment, id: string, variant?: string) {
   const machine = e.selected[machineKey(id, e.gym, variant)]
   return {
-    ...(e.gym || e.legacyGym ? { gym: e.gym } : {}),
+    gym: e.gym,
     ...(machine ? { machine } : {}),
   }
 }

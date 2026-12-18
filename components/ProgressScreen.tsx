@@ -20,11 +20,7 @@ import { Picker } from '@react-native-picker/picker'
 import DateTimePicker from '@react-native-community/datetimepicker'
 
 import type { User as FirebaseUser } from 'firebase/auth'
-import type {
-  ExerciseTrendSeries,
-  WeightLog,
-  CalorieLog,
-} from '../declarations'
+import type { WeightLog, CalorieLog } from '../declarations'
 import { useAnalytics } from '../hooks/useAnalytics'
 import { DataHook } from '../hooks/useData'
 import TDEEScreen, { HealthLogGroup } from './TDEEScreen'
@@ -112,9 +108,15 @@ const ProgressScreen: React.FC<ProgressScreenProps> = ({
   const [dateValue, setDateValue] = useState<Date>(new Date())
   const [showDatePicker, setShowDatePicker] = useState(false)
 
-  const [selectedExercise, setSelectedExercise] = useState<string>('')
-  const [exerciseTrends, setExerciseTrends] = useState<ExerciseTrendSeries[]>(
-    [],
+  const [preferredExercise, setSelectedExercise] = useState('')
+  // Equipment settings can regroup history and replace the selected ID.
+  // Resolve the picker and chart from the same, current list of exercises.
+  const selectedExercise = exercises.some((ex) => ex.id === preferredExercise)
+    ? preferredExercise
+    : (exercises[0]?.id ?? '')
+  const exerciseTrends = useMemo(
+    () => (selectedExercise ? getExerciseTrends(selectedExercise) : []),
+    [selectedExercise, getExerciseTrends],
   )
 
   useEffect(() => {
@@ -122,18 +124,6 @@ const ProgressScreen: React.FC<ProgressScreenProps> = ({
       refreshAnalytics(user)
     }
   }, [visible, user, refreshAnalytics])
-
-  useEffect(() => {
-    if (exercises.length > 0 && !selectedExercise) {
-      setSelectedExercise(exercises[0].id)
-    }
-  }, [exercises, selectedExercise])
-
-  useEffect(() => {
-    if (selectedExercise) {
-      setExerciseTrends(getExerciseTrends(selectedExercise))
-    }
-  }, [selectedExercise, getExerciseTrends])
 
   useEffect(() => {
     const map = new Map<string, HealthLogGroup>()

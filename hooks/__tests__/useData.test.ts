@@ -1926,6 +1926,53 @@ describe('useData Hook', () => {
     })
   })
 
+  it.each([true, false])(
+    'rejects mixed history pages when the first page has fromCache=%s',
+    async (fromCache) => {
+      const { result } = renderHook(() => useData())
+      ;(getDocs as jest.Mock)
+        .mockResolvedValueOnce({
+          metadata: { fromCache },
+          docs: [{ id: 'first', data: () => ({ gym: 'East' }) }],
+        })
+        .mockResolvedValueOnce({
+          metadata: { fromCache: !fromCache },
+          docs: [],
+        })
+      await expect(
+        result.current.fetchRecentExerciseSets(
+          mockUser,
+          'press',
+          1,
+          () => false,
+        ),
+      ).rejects.toThrow(/history/i)
+    },
+  )
+
+  it('distinguishes recent history failures from a successful empty query', async () => {
+    const { result } = renderHook(() => useData())
+    const offline = new Error('offline')
+    ;(getDocs as jest.Mock)
+      .mockRejectedValueOnce(offline)
+      .mockResolvedValueOnce({ docs: [] })
+    await expect(
+      result.current.fetchRecentExerciseSets(mockUser, 'press'),
+    ).rejects.toBe(offline)
+    await expect(
+      result.current.fetchRecentExerciseSets(mockUser, 'press'),
+    ).resolves.toEqual([])
+    ;(AsyncStorage.getItem as jest.Mock)
+      .mockRejectedValueOnce(offline)
+      .mockResolvedValueOnce(null)
+    await expect(
+      result.current.fetchRecentExerciseSets(null, 'press'),
+    ).rejects.toBe(offline)
+    await expect(
+      result.current.fetchRecentExerciseSets(null, 'press'),
+    ).resolves.toEqual([])
+  })
+
   describe('fetchFullHistory', () => {
     it('should fetch history with date filter for authenticated user', async () => {
       const mockHistory = [

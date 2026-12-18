@@ -155,6 +155,31 @@ describe('ProgressScreen', () => {
     }
   })
 
+  it('switches to an available trend when equipment settings change the exercise IDs', () => {
+    const original = mockAnalytics.exercises
+    const screen = () => (
+      <ProgressScreen
+        visible
+        onClose={jest.fn()}
+        user={mockUser}
+        dataHook={mockDataHook}
+      />
+    )
+    const ui = render(screen())
+    try {
+      expect(mockAnalytics.getExerciseTrends).toHaveBeenLastCalledWith('ex1')
+      mockAnalytics.exercises = [
+        { id: 'east-press', name: 'Bench Press · East' },
+      ]
+      ui.rerender(screen())
+      expect(mockAnalytics.getExerciseTrends).toHaveBeenLastCalledWith(
+        'east-press',
+      )
+    } finally {
+      mockAnalytics.exercises = original
+    }
+  })
+
   it('renders progress screen in Health (default) mode and lists logs', async () => {
     const { getByText } = render(
       <ProgressScreen

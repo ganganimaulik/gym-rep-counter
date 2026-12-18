@@ -66,6 +66,7 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({
   const [editWeightUnit, setEditWeightUnit] = useState<WeightUnit>('kg')
   const equipment = dataHook.settings?.equipment ?? emptyEquipment
   const [gym, setGym] = useState('')
+  const [gymSelected, setGymSelected] = useState(false)
   const [machine, setMachine] = useState('')
   const [editVariant, setEditVariant] = useState<string | undefined>(undefined)
 
@@ -137,6 +138,7 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({
     setEditReps(item.reps.toString())
     setEditWeight(item.weight.toString())
     setEditWeightUnit(item.weightUnit ?? 'kg')
+    setGymSelected(false)
     setGym(item.gym ?? equipment.legacyGym ?? '')
     setMachine(item.machine ?? '')
     setEditVariant(item.variant)
@@ -164,11 +166,13 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({
     const weightNum = parseFloat(editWeight) || 0
 
     if (!isNaN(repsNum)) {
+      const machineChanged = machine !== (editModal.item.machine ?? '')
       const changes = {
-        ...(gym !== (editModal.item.gym ?? equipment.legacyGym ?? '')
+        // Editing reps or weight must preserve an inherited gym.
+        ...((gymSelected || machineChanged) && gym !== editModal.item.gym
           ? { gym }
           : {}),
-        ...(machine !== (editModal.item.machine ?? '') ? { machine } : {}),
+        ...(machineChanged ? { machine } : {}),
       }
       await updateHistoryEntry(
         editModal.item.id,
@@ -421,8 +425,11 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({
                       options: equipment.gyms,
                       value: gym,
                       select: (value: string) => {
-                        setGym(value)
-                        setMachine('')
+                        setGymSelected(true)
+                        if (value !== gym) {
+                          setGym(value)
+                          setMachine('')
+                        }
                       },
                     },
                     {
