@@ -770,7 +770,10 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
                     <StyledView className="flex-row items-center bg-zinc-900 border border-zinc-800/80 px-2.5 py-1 rounded-xl gap-1">
                       <Flame color="#ef4444" size={10} />
                       <StyledText className="text-zinc-300 font-extrabold text-[10px]">
-                        {calories} kcal
+                        {calories}{' '}
+                        {dataHook.tdeeConfig?.energyUnit === 'kj'
+                          ? 'kJ'
+                          : 'kcal'}
                       </StyledText>
                     </StyledView>
                   )}
@@ -1120,7 +1123,10 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
                         <StyledView className="flex-row items-center gap-1.5">
                           <Flame color="#ef4444" size={12} />
                           <StyledText className="text-zinc-300 font-extrabold text-xs">
-                            {calories} kcal
+                            {calories}{' '}
+                            {dataHook.tdeeConfig?.energyUnit === 'kj'
+                              ? 'kJ'
+                              : 'kcal'}
                           </StyledText>
                         </StyledView>
                       ) : (

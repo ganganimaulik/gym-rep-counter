@@ -124,6 +124,7 @@ const mockDataHookValue: any = {
   getNextUncompletedSet: jest.fn(() => 1),
   fetchAllTodaysCompletions: jest.fn(),
   fetchRecentExerciseSets: jest.fn().mockResolvedValue([]),
+  activateAccount: jest.fn(),
   syncOfflineQueue: jest.fn(),
   fetchWeightLogs: jest.fn(),
   fetchCalorieLogs: jest.fn(),

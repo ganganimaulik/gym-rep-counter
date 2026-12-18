@@ -199,31 +199,34 @@ const App: React.FC = () => {
     loadActiveSession,
     clearActiveSession,
     clearUserScopedCache,
+    activateAccount,
     fetchRecentExerciseSets,
   } = dataHook
 
+  const authGeneration = useRef(0)
   const onAuthSuccess = useCallback(
     async (firebaseUser: FirebaseUser | null) => {
+      const generation = ++authGeneration.current
       setWorkoutsLoaded(false)
+      await activateAccount(firebaseUser)
+      if (generation !== authGeneration.current) return
+      const localSettings = await loadSettings()
+      const localWorkouts = await loadWorkouts()
+      if (generation !== authGeneration.current) return
       if (firebaseUser) {
-        const localSettings = await loadSettings()
-        const localWorkouts = await loadWorkouts()
         await syncUserData(firebaseUser, localSettings, localWorkouts)
-        await fetchWeightLogs(firebaseUser)
-        await fetchCalorieLogs(firebaseUser)
-        await loadTDEEConfig(firebaseUser)
-        await fetchJournalEntries(firebaseUser)
-      } else {
-        await loadSettings()
-        await loadWorkouts()
-        await fetchWeightLogs(null)
-        await fetchCalorieLogs(null)
-        await loadTDEEConfig(null)
-        await fetchJournalEntries(null)
       }
-      setWorkoutsLoaded(true)
+      if (generation !== authGeneration.current) return
+      await Promise.all([
+        fetchWeightLogs(firebaseUser),
+        fetchCalorieLogs(firebaseUser),
+        loadTDEEConfig(firebaseUser),
+        fetchJournalEntries(firebaseUser),
+      ])
+      if (generation === authGeneration.current) setWorkoutsLoaded(true)
     },
     [
+      activateAccount,
       loadSettings,
       loadWorkouts,
       syncUserData,
@@ -556,8 +559,8 @@ const App: React.FC = () => {
   ])
 
   useEffect(() => {
-    fetchAllTodaysCompletions(user)
-  }, [user, fetchAllTodaysCompletions, todayKey])
+    if (!initializing) fetchAllTodaysCompletions(user)
+  }, [initializing, user, fetchAllTodaysCompletions, todayKey])
 
   useEffect(() => {
     if (isConnected && user) {
@@ -1480,6 +1483,7 @@ const App: React.FC = () => {
             display: currentTab === 'history' ? 'flex' : 'none',
           }}>
           <HistoryScreen
+            key={user?.uid ?? null}
             visible={currentTab === 'history'}
             user={user}
             dataHook={dataHook}

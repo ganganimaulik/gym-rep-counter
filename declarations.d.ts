@@ -21,12 +21,14 @@ export interface WorkoutSet {
 }
 
 export interface WeightLog {
+  weightUnit?: 'kg' | 'lb'
   id: string
   weight: number
   date: Timestamp
 }
 
 export interface CalorieLog {
+  energyUnit?: 'cal' | 'kj'
   id: string
   calories: number
   date: Timestamp
@@ -103,6 +105,8 @@ export interface TDEEWeekData {
 }
 
 export interface TDEEConfig {
+  legacyWeightUnit?: 'kg' | 'lb'
+  legacyEnergyUnit?: 'cal' | 'kj'
   weightUnit: 'lb' | 'kg'
   energyUnit: 'cal' | 'kj'
   smoothingWindowWeeks: number // default 12

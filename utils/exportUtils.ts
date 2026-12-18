@@ -171,7 +171,7 @@ export const formatLogsForExport = (
     sortedWeight.forEach((log) => {
       const d = toJsDate(log.date)
       const dateStr = d ? formatDateStr(d) : 'Unknown Date'
-      lines.push(`• ${dateStr}: ${log.weight} kg`)
+      lines.push(`• ${dateStr}: ${log.weight} ${log.weightUnit ?? 'kg'}`)
     })
   }
   lines.push('')
@@ -189,7 +189,9 @@ export const formatLogsForExport = (
     sortedCalories.forEach((log) => {
       const d = toJsDate(log.date)
       const dateStr = d ? formatDateStr(d) : 'Unknown Date'
-      lines.push(`• ${dateStr}: ${log.calories} kcal`)
+      lines.push(
+        `• ${dateStr}: ${log.calories} ${log.energyUnit === 'kj' ? 'kJ' : 'kcal'}`,
+      )
     })
   }
   lines.push('')

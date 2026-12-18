@@ -1,3 +1,4 @@
+import { convertWeight } from '../utils/logUnits'
 import React, { useEffect, useState, useMemo, useCallback } from 'react'
 import {
   View,
@@ -338,9 +339,21 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
       energyUnit: setupEnergyUnit,
     }
 
-    updatedConfig.goalWeight = gw !== undefined ? gw : null
+    if (setupWeightUnit !== tdeeConfig.weightUnit) {
+      updatedConfig.legacyWeightUnit =
+        tdeeConfig.legacyWeightUnit ?? tdeeConfig.weightUnit
+    }
+    if (setupEnergyUnit !== tdeeConfig.energyUnit) {
+      updatedConfig.legacyEnergyUnit =
+        tdeeConfig.legacyEnergyUnit ?? tdeeConfig.energyUnit
+    }
+    const goalValue = (value?: number) =>
+      value === undefined
+        ? null
+        : convertWeight(value, tdeeConfig.weightUnit, setupWeightUnit)
+    updatedConfig.goalWeight = goalValue(gw)
 
-    updatedConfig.goalWeeklyRate = rate !== undefined ? rate : null
+    updatedConfig.goalWeeklyRate = goalValue(rate)
 
     await saveTDEEConfig(updatedConfig, user)
     Alert.alert('Saved', 'Settings updated successfully.')
@@ -471,6 +484,7 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
           </StyledText>
           <StyledView className="bg-zinc-950 border border-zinc-800 rounded-xl mb-4 overflow-hidden">
             <Picker
+              testID="weight-unit-picker"
               selectedValue={setupWeightUnit}
               onValueChange={setSetupWeightUnit}
               style={globalStyles.picker}
@@ -486,6 +500,7 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
           </StyledText>
           <StyledView className="bg-zinc-950 border border-zinc-800 rounded-xl mb-4 overflow-hidden">
             <Picker
+              testID="energy-unit-picker"
               selectedValue={setupEnergyUnit}
               onValueChange={setSetupEnergyUnit}
               style={globalStyles.picker}
@@ -1202,6 +1217,7 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
               </StyledText>
               <StyledView className="bg-zinc-950 border border-zinc-800 rounded-xl mb-4 overflow-hidden">
                 <Picker
+                  testID="weight-unit-picker"
                   selectedValue={setupWeightUnit}
                   onValueChange={setSetupWeightUnit}
                   style={globalStyles.picker}
@@ -1217,6 +1233,7 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
               </StyledText>
               <StyledView className="bg-zinc-950 border border-zinc-800 rounded-xl mb-4 overflow-hidden">
                 <Picker
+                  testID="energy-unit-picker"
                   selectedValue={setupEnergyUnit}
                   onValueChange={setSetupEnergyUnit}
                   style={globalStyles.picker}

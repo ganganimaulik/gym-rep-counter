@@ -11,8 +11,8 @@ service cloud.firestore {
         s.restSeconds is int &&
         s.maxReps is int &&
         s.maxSets is int &&
-        s.concentricSeconds is int &&
-        s.eccentricSeconds is int &&
+        s.concentricSeconds is number && s.concentricSeconds >= 0.1 && s.concentricSeconds <= 60 &&
+        s.eccentricSeconds is number && s.eccentricSeconds >= 0.1 && s.eccentricSeconds <= 60 &&
         s.eccentricCountdownEnabled is bool &&
         s.countdownAnnouncementThreshold is int &&
         s.volume is number &&

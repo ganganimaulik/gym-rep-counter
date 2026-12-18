@@ -18,6 +18,7 @@ import UserProfile from './layout/UserProfile'
 import { Settings } from '../hooks/useData'
 import type { User as FirebaseUser } from 'firebase/auth'
 import Toast from 'react-native-toast-message'
+import { isValidTimingValue } from '../utils/exerciseTiming'
 import { DEMO_MODE } from '../utils/demoMode'
 
 const StyledView = styled(View)
@@ -50,11 +51,23 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [localSettings, setLocalSettings] = useState<Settings>(settings)
 
+  // Preserve incomplete input such as "1." until the user saves.
+  const [concentric, setConcentric] = useState(
+    String(settings.concentricSeconds),
+  )
+  const [eccentric, setEccentric] = useState(String(settings.eccentricSeconds))
   useEffect(() => {
+    setConcentric(String(settings.concentricSeconds))
+    setEccentric(String(settings.eccentricSeconds))
     setLocalSettings(settings)
   }, [settings])
 
   const handleSave = () => {
+    const next = {
+      ...localSettings,
+      concentricSeconds: Number(concentric.replace(',', '.')),
+      eccentricSeconds: Number(eccentric.replace(',', '.')),
+    }
     const keysToValidate: (keyof Settings)[] = [
       'countdownSeconds',
       'countdownAnnouncementThreshold',
@@ -66,18 +79,25 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
     ]
 
     for (const key of keysToValidate) {
-      const val = Number(localSettings[key])
-      if (isNaN(val) || val <= 0) {
+      const val = Number(next[key])
+      const phase = key === 'concentricSeconds' || key === 'eccentricSeconds'
+      if (
+        phase
+          ? !isValidTimingValue(key, val)
+          : !Number.isSafeInteger(val) || val <= 0
+      ) {
         Toast.show({
           type: 'error',
           text1: 'Invalid Inputs',
-          text2: 'All numeric settings must be valid positive numbers.',
+          text2: phase
+            ? 'Rep phases must be between 0.1 and 60 seconds.'
+            : 'Enter positive whole numbers for counts and timers.',
         })
         return
       }
     }
 
-    onSave(localSettings)
+    onSave(next)
   }
 
   const handleValueChange = (key: keyof Settings, value: number | boolean) => {
@@ -328,10 +348,8 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                   keyboardType="decimal-pad"
                   returnKeyType="done"
                   onSubmitEditing={Keyboard.dismiss}
-                  value={String(localSettings.concentricSeconds)}
-                  onChangeText={(text) =>
-                    handleValueChange('concentricSeconds', Number(text))
-                  }
+                  value={concentric}
+                  onChangeText={setConcentric}
                 />
               </StyledView>
 
@@ -345,10 +363,8 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                   keyboardType="decimal-pad"
                   returnKeyType="done"
                   onSubmitEditing={Keyboard.dismiss}
-                  value={String(localSettings.eccentricSeconds)}
-                  onChangeText={(text) =>
-                    handleValueChange('eccentricSeconds', Number(text))
-                  }
+                  value={eccentric}
+                  onChangeText={setEccentric}
                 />
               </StyledView>
 

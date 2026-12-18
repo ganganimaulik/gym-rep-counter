@@ -45,6 +45,23 @@ describe('JournalScreen', () => {
     window.confirm = jest.fn()
   })
 
+  test('uses the selected units in journal headers', () => {
+    const noon = new Date(2026, 5, 12, 12)
+    const date = { toDate: () => noon, toMillis: () => noon.getTime() }
+    const data = {
+      ...mockDataHook,
+      tdeeConfig: { weightUnit: 'lb', energyUnit: 'kj' },
+      journalEntries: [{ id: 'entry', note: 'Training', date }],
+      weightLogs: [{ id: 'w', weight: 176, date }],
+      calorieLogs: [{ id: 'c', calories: 8368, date }],
+    }
+    const { getByText } = render(
+      <JournalScreen user={null} visible dataHook={data} />,
+    )
+    expect(getByText('176 lb')).toBeTruthy()
+    expect(getByText('8368 kJ')).toBeTruthy()
+  })
+
   test('opens export modal when export header button is pressed', async () => {
     const { getByTestId, getByText } = render(
       <JournalScreen user={null} visible={true} dataHook={mockDataHook} />,

@@ -205,6 +205,26 @@ describe('SettingsModal', () => {
       />,
     )
 
+  it('keeps a trailing decimal while typing and validates phase limits at save', () => {
+    const { getByText, getByTestId } = renderModal()
+    const phase = getByTestId('setting-concentric')
+    fireEvent.changeText(phase, '1.')
+    expect(phase.props.value).toBe('1.')
+    fireEvent.changeText(phase, '1.5')
+    fireEvent.changeText(getByTestId('setting-eccentric'), '0,1')
+    fireEvent.press(getByText('Save Changes'))
+    expect(mockOnSave).toHaveBeenCalledWith({
+      ...defaultSettings,
+      concentricSeconds: 1.5,
+      eccentricSeconds: 0.1,
+    })
+    for (const invalid of ['0.09', '61', 'Infinity', '']) {
+      fireEvent.changeText(phase, invalid)
+      fireEvent.press(getByText('Save Changes'))
+    }
+    expect(mockOnSave).toHaveBeenCalledTimes(1)
+  })
+
   describe('visibility', () => {
     it('renders nothing when visible is false', () => {
       const { toJSON, queryByText } = render(

@@ -26,7 +26,8 @@ test.describe('Settings Screen', () => {
     await page.locator('[data-testid="setting-announcement"]').fill('3')
     await page.locator('[data-testid="setting-max-reps"]').fill('30')
     await page.locator('[data-testid="setting-max-sets"]').fill('8')
-    await page.locator('[data-testid="setting-concentric"]').fill('2.5')
+    await page.getByTestId('setting-concentric').clear()
+    await page.getByTestId('setting-concentric').pressSequentially('2.5')
     await page.locator('[data-testid="setting-eccentric"]').fill('4.5')
 
     // 2. Toggle off stat reminders
@@ -70,4 +71,14 @@ test.describe('Settings Screen', () => {
       page.locator('[data-testid="sleep-start-text"]'),
     ).not.toBeVisible()
   })
+})
+
+test('rejects an out-of-range rep phase before saving', async ({ page }) => {
+  await page.goto('/')
+  await page.getByTestId('open-settings').click()
+  await page.getByTestId('setting-eccentric').fill('0.01')
+  await page.getByText('Save Changes').click()
+  await expect(
+    page.getByText('Rep phases must be between 0.1 and 60 seconds.'),
+  ).toBeVisible()
 })

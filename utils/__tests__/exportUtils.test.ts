@@ -193,6 +193,28 @@ describe('exportUtils', () => {
       expect(output).toContain('--- JOURNAL & SUPPLEMENT LOGS (1) ---')
       expect(output).toContain('Felt strong today')
       expect(output).toContain('Supplements: Creatine (5g)')
+      const converted = formatLogsForExport(
+        {
+          ...filteredData,
+          weightLogs: [
+            {
+              ...filteredData.weightLogs[0],
+              weight: 166.449,
+              weightUnit: 'lb',
+            },
+          ],
+          calorieLogs: [
+            {
+              ...filteredData.calorieLogs[0],
+              calories: 10878,
+              energyUnit: 'kj',
+            },
+          ],
+        } as any,
+        bounds,
+      )
+      expect(converted).toContain('166.449 lb')
+      expect(converted).toContain('10878 kJ')
     })
   })
 

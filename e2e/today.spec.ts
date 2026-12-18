@@ -76,3 +76,25 @@ test('returns to an active workout on reload and shows its progress on Today', a
   await page.getByTestId('tab-today').click()
   await expect(page.getByTestId('today-workout')).toContainText('1 set logged')
 })
+
+test('changing preferences converts existing measurements and goals across reloads', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.getByTestId('today-weight').fill('80')
+  await page.getByTestId('today-calories').fill('2000')
+  await page.getByTestId('today-save').click()
+  await expect(page.getByTestId('today-count')).toHaveText('2 of 2 saved')
+  await page.getByText('Last 7 days').click()
+  await page.getByText('Start Tracking').click()
+  await page.getByTestId('goal-weight-input').fill('70')
+  await page.getByTestId('goal-rate-input').fill('0.5')
+  await page.getByTestId('preferences-expand-button').click()
+  await page.getByTestId('weight-unit-picker').selectOption('lb')
+  await page.getByTestId('energy-unit-picker').selectOption('kj')
+  await page.getByTestId('save-preferences-button').click()
+  await expect(page.getByTestId('goal-weight-input')).toHaveValue('154.323584')
+  await page.reload()
+  await expect(page.getByTestId('today-weight')).toHaveValue('176.37')
+  await expect(page.getByTestId('today-calories')).toHaveValue('8368')
+})

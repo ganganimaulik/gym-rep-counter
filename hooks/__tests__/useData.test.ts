@@ -16,9 +16,9 @@ import getLocalDateString from '../../utils/getLocalDateString'
 
 // Mock Firestore
 jest.mock('firebase/firestore', () => ({
-  doc: jest
-    .fn()
-    .mockImplementation(() => ({ id: `mock-doc-${Math.random()}` })),
+  doc: jest.fn().mockImplementation((...args) => ({
+    id: args.length > 1 ? args.at(-1) : `mock-doc-${Math.random()}`,
+  })),
   getDoc: jest.fn(),
   setDoc: jest.fn(),
   collection: jest.fn(),
@@ -67,6 +67,7 @@ jest.mock('firebase/firestore', () => ({
 
 const mockBatch = {
   set: jest.fn(),
+  update: jest.fn(),
   delete: jest.fn(),
   commit: jest.fn().mockResolvedValue(undefined),
 }
@@ -1104,11 +1105,11 @@ describe('useData Hook', () => {
 
       expect(result.current.offlineQueue).toHaveLength(1)
       expect(AsyncStorage.setItem).toHaveBeenCalledWith(
-        'offlineQueue',
+        'pendingOps:test-uid',
         expect.any(String),
       )
       expect(consoleErrorSpy).toHaveBeenCalledWith(
-        'Failed to sync history entry, will retry when online.',
+        'Write remains queued for retry',
         expect.any(Error),
       )
       consoleErrorSpy.mockRestore()
@@ -1140,7 +1141,7 @@ describe('useData Hook', () => {
       expect(result.current.todaysCompletions).toHaveLength(1)
       expect(result.current.offlineQueue).toHaveLength(1)
       expect(AsyncStorage.setItem).toHaveBeenCalledWith(
-        'offlineQueue',
+        'pendingOps:test-uid',
         expect.any(String),
       )
     })
@@ -1168,7 +1169,9 @@ describe('useData Hook', () => {
       expect(setDoc).toHaveBeenCalledTimes(1)
       expect(result.current.todaysCompletions).toHaveLength(1)
       expect(result.current.offlineQueue).toHaveLength(0)
-      expect(AsyncStorage.removeItem).toHaveBeenCalledWith('offlineQueue')
+      expect(AsyncStorage.removeItem).toHaveBeenCalledWith(
+        'pendingOps:test-uid',
+      )
     })
 
     it('should flush pending log ops via syncOfflineQueue when writes hang', async () => {
@@ -1183,7 +1186,7 @@ describe('useData Hook', () => {
       // Log is visible locally and the op is persisted
       expect(result.current.weightLogs).toHaveLength(1)
       expect(AsyncStorage.setItem).toHaveBeenCalledWith(
-        'pendingOps',
+        'pendingOps:test-uid',
         expect.stringContaining('weightLogs'),
       )
 
@@ -1193,7 +1196,9 @@ describe('useData Hook', () => {
 
       expect(mockBatch.set).toHaveBeenCalledTimes(1)
       expect(mockBatch.commit).toHaveBeenCalledTimes(1)
-      expect(AsyncStorage.removeItem).toHaveBeenCalledWith('pendingOps')
+      expect(AsyncStorage.removeItem).toHaveBeenCalledWith(
+        'pendingOps:test-uid',
+      )
     })
 
     it('should fall back to queued sets when the completions fetch fails', async () => {
@@ -1214,7 +1219,17 @@ describe('useData Hook', () => {
         },
       }
       await act(async () => {
-        result.current.setOfflineQueue([queuedEntry])
+        ;(AsyncStorage.getItem as jest.Mock).mockResolvedValueOnce(
+          JSON.stringify([
+            {
+              kind: 'set',
+              coll: 'history',
+              id: queuedEntry.id,
+              data: queuedEntry,
+            },
+          ]),
+        )
+        await result.current.activateAccount(mockUser)
       })
 
       await act(async () => {
@@ -1237,7 +1252,17 @@ describe('useData Hook', () => {
       }
 
       await act(async () => {
-        result.current.setOfflineQueue([offlineEntry])
+        ;(AsyncStorage.getItem as jest.Mock).mockResolvedValueOnce(
+          JSON.stringify([
+            {
+              kind: 'set',
+              coll: 'history',
+              id: offlineEntry.id,
+              data: offlineEntry,
+            },
+          ]),
+        )
+        await result.current.activateAccount(mockUser)
       })
 
       await act(async () => {
@@ -1247,7 +1272,9 @@ describe('useData Hook', () => {
       expect(writeBatch).toHaveBeenCalled()
       expect(mockBatch.set).toHaveBeenCalled()
       expect(mockBatch.commit).toHaveBeenCalled()
-      expect(AsyncStorage.removeItem).toHaveBeenCalledWith('offlineQueue')
+      expect(AsyncStorage.removeItem).toHaveBeenCalledWith(
+        'pendingOps:test-uid',
+      )
       expect(result.current.offlineQueue).toHaveLength(0)
     })
 
@@ -1273,7 +1300,17 @@ describe('useData Hook', () => {
       const offlineEntry: any = { id: 'offline-1' }
 
       await act(async () => {
-        result.current.setOfflineQueue([offlineEntry])
+        ;(AsyncStorage.getItem as jest.Mock).mockResolvedValueOnce(
+          JSON.stringify([
+            {
+              kind: 'set',
+              coll: 'history',
+              id: offlineEntry.id,
+              data: offlineEntry,
+            },
+          ]),
+        )
+        await result.current.activateAccount(mockUser)
       })
 
       await act(async () => {
@@ -1300,7 +1337,17 @@ describe('useData Hook', () => {
 
       const offlineEntry: any = { id: 'offline-1' }
       await act(async () => {
-        result.current.setOfflineQueue([offlineEntry])
+        ;(AsyncStorage.getItem as jest.Mock).mockResolvedValueOnce(
+          JSON.stringify([
+            {
+              kind: 'set',
+              coll: 'history',
+              id: offlineEntry.id,
+              data: offlineEntry,
+            },
+          ]),
+        )
+        await result.current.activateAccount(mockUser)
       })
 
       await act(async () => {
@@ -1327,24 +1374,52 @@ describe('useData Hook', () => {
       )
 
       const firstEntry: any = { id: 'offline-1' }
-      const lateEntry: any = { id: 'offline-2' }
+      const lateEntry = {
+        workoutId: 'w',
+        exerciseId: 'ex',
+        exerciseName: 'Bench',
+        weight: 50,
+        reps: 10,
+      }
       await act(async () => {
-        result.current.setOfflineQueue([firstEntry])
+        ;(AsyncStorage.getItem as jest.Mock).mockResolvedValueOnce(
+          JSON.stringify([
+            {
+              kind: 'set',
+              coll: 'history',
+              id: firstEntry.id,
+              data: firstEntry,
+            },
+          ]),
+        )
+        await result.current.activateAccount(mockUser)
       })
 
       await act(async () => {
         const syncPromise = result.current.syncOfflineQueue(mockUser)
-        result.current.setOfflineQueue((prev) => [...prev, lateEntry])
+        ;(setDoc as jest.Mock).mockImplementationOnce(
+          () => new Promise(() => {}),
+        )
+        ;(doc as jest.Mock).mockReturnValueOnce({ id: 'offline-2' })
+        await result.current.addHistoryEntry(
+          lateEntry,
+          1,
+          0,
+          Date.now(),
+          mockUser,
+        )
         resolveCommit()
         await syncPromise
       })
 
       expect(result.current.offlineQueue).toHaveLength(1)
       expect(result.current.offlineQueue[0].id).toBe('offline-2')
-      expect(AsyncStorage.removeItem).not.toHaveBeenCalledWith('offlineQueue')
+      expect(AsyncStorage.removeItem).not.toHaveBeenCalledWith(
+        'pendingOps:test-uid',
+      )
       expect(AsyncStorage.setItem).toHaveBeenCalledWith(
-        'offlineQueue',
-        JSON.stringify([lateEntry]),
+        'pendingOps:test-uid',
+        expect.stringContaining('offline-2'),
       )
     })
   })
@@ -1502,7 +1577,7 @@ describe('useData Hook', () => {
       expect(result.current.todaysCompletions).toHaveLength(0)
     })
 
-    it('should leave todaysCompletions untouched when firestore write fails on update/delete', async () => {
+    it('should retain optimistic changes when firestore write fails on update/delete', async () => {
       ;(updateDoc as jest.Mock).mockRejectedValueOnce(
         new Error('Update failed'),
       )
@@ -1539,14 +1614,14 @@ describe('useData Hook', () => {
         await result.current.updateHistoryEntry(entryId, { reps: 20 }, mockUser)
       })
 
-      expect(result.current.todaysCompletions[0].reps).toBe(10)
+      expect(result.current.todaysCompletions[0].reps).toBe(20)
 
       // Attempt delete
       await act(async () => {
         await result.current.deleteHistoryEntry(entryId, mockUser)
       })
 
-      expect(result.current.todaysCompletions).toHaveLength(1)
+      expect(result.current.todaysCompletions).toHaveLength(0)
 
       consoleErrorSpy.mockRestore()
     })
@@ -2979,7 +3054,7 @@ describe('useData Hook', () => {
       )
       expect(result.current.tdeeConfig).toEqual(mockTDEEConfig)
       expect(consoleErrorSpy).toHaveBeenCalledWith(
-        'Failed to sync tdeeConfig to Firestore, will retry when online.',
+        'Write remains queued for retry',
         expect.any(Error),
       )
       consoleErrorSpy.mockRestore()
@@ -3035,8 +3110,6 @@ describe('useData Hook', () => {
         'repCounterSettings',
         'workouts',
         'tdeeConfig',
-        'offlineQueue',
-        'pendingOps',
         'activeWorkoutSession',
       ])
       expect(result.current.tdeeConfig).toBeNull()
@@ -3137,6 +3210,153 @@ describe('useData Hook', () => {
       expect(AsyncStorage.removeItem).toHaveBeenCalledWith(
         'activeWorkoutSession',
       )
+    })
+  })
+  describe('durable history operations', () => {
+    const queuedKey = 'pendingOps:test-uid'
+    const bench = {
+      workoutId: 'w',
+      exerciseId: 'press',
+      exerciseName: 'Press',
+      reps: 8,
+      weight: 50,
+    }
+    const memory = new Map<string, string>()
+    beforeEach(() => {
+      memory.clear()
+      ;(AsyncStorage.getItem as jest.Mock).mockImplementation(
+        async (key) => memory.get(key) ?? null,
+      )
+      ;(AsyncStorage.setItem as jest.Mock).mockImplementation(
+        async (key, value) => {
+          memory.set(key, value)
+        },
+      )
+      ;(AsyncStorage.removeItem as jest.Mock).mockImplementation(
+        async (key) => {
+          memory.delete(key)
+        },
+      )
+      mockBatch.commit.mockResolvedValue(undefined)
+    })
+    it('migrates timed and manual sets with stable document IDs and real timestamps', async () => {
+      const date = { seconds: 1700000000, nanoseconds: 123 }
+      memory.set(
+        'guestHistory',
+        JSON.stringify([
+          { ...bench, id: 'timed', date, startTime: date },
+          { ...bench, id: 'manual', date, startTime: null },
+        ]),
+      )
+      const { result } = renderHook(() => useData())
+      await act(async () => {
+        await result.current.migrateGuestHistory(mockUser)
+      })
+      expect(mockBatch.set.mock.calls[0][0].id).toBe('timed')
+      expect(mockBatch.set.mock.calls[0][1].startTime.toMillis()).toEqual(
+        mockBatch.set.mock.calls[0][1].date.toMillis(),
+      )
+      expect(mockBatch.set.mock.calls[1][1].startTime).toBeNull()
+      expect(memory.has('guestHistory')).toBe(false)
+    })
+    it('restores edits only to their owner and replays variant deletion after restart', async () => {
+      const first = renderHook(() => useData())
+      ;(updateDoc as jest.Mock).mockImplementation(() => new Promise(() => {}))
+      await act(async () => {
+        await first.result.current.activateAccount(mockUser)
+        await first.result.current.updateHistoryEntry(
+          'old',
+          { reps: 11 },
+          mockUser,
+        )
+        await first.result.current.updateHistoryEntry(
+          'old',
+          { variant: null },
+          mockUser,
+        )
+        await first.result.current.clearUserScopedCache()
+      })
+      first.unmount()
+      const { result } = renderHook(() => useData())
+      const other = { ...mockUser, uid: 'other' }
+      await act(async () => {
+        await result.current.activateAccount(other)
+        await result.current.syncOfflineQueue(other)
+      })
+      expect(mockBatch.update).not.toHaveBeenCalled()
+      expect(memory.get(queuedKey)).toContain('"reps":11')
+      ;(deleteField as jest.Mock).mockReturnValue('removed')
+      await act(async () => {
+        await result.current.activateAccount(mockUser)
+        await result.current.syncOfflineQueue(mockUser)
+      })
+      expect(mockBatch.update).toHaveBeenCalledWith(expect.anything(), {
+        reps: 11,
+        variant: 'removed',
+      })
+      expect(memory.has(queuedKey)).toBe(false)
+      ;(updateDoc as jest.Mock).mockResolvedValue(undefined)
+    })
+    it('ignores a late create acknowledgement after editing and persists a reset while offline', async () => {
+      let confirm!: () => void
+      ;(setDoc as jest.Mock)
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((resolve) => {
+              confirm = resolve
+            }),
+        )
+        .mockImplementationOnce(() => new Promise(() => {}))
+      const { result } = renderHook(() => useData())
+      await act(async () => {
+        await result.current.activateAccount(mockUser)
+        const id = await result.current.addHistoryEntry(
+          bench,
+          1,
+          0,
+          Date.now(),
+          mockUser,
+        )
+        await result.current.updateHistoryEntry(id!, { weight: 55 }, mockUser)
+        confirm()
+      })
+      expect(result.current.offlineQueue[0].weight).toBe(55)
+      mockBatch.commit.mockImplementationOnce(() => new Promise(() => {}))
+      await act(async () => {
+        await result.current.resetSetsFrom('press', 1, mockUser)
+      })
+      expect(result.current.todaysCompletions).toEqual([])
+      expect(JSON.parse(memory.get(queuedKey)!)).toEqual([
+        { kind: 'delete', coll: 'history', id: expect.any(String) },
+      ])
+      await act(async () => {
+        await result.current.syncOfflineQueue(mockUser)
+      })
+      expect(memory.has(queuedKey)).toBe(false)
+    })
+    it('adopts old queues and retries valid history independently of rejected settings', async () => {
+      memory.set(
+        'offlineQueue',
+        JSON.stringify([
+          { ...bench, id: 'original', date: { seconds: 123, nanoseconds: 0 } },
+        ]),
+      )
+      memory.set(
+        'pendingOps',
+        JSON.stringify([{ kind: 'userDoc', field: 'settings', data: {} }]),
+      )
+      mockBatch.commit
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error('invalid setting'))
+      const { result } = renderHook(() => useData())
+      await act(async () => {
+        await result.current.activateAccount(mockUser)
+        await result.current.syncOfflineQueue(mockUser)
+      })
+      expect(JSON.parse(memory.get(queuedKey)!)).toEqual([
+        { kind: 'userDoc', field: 'settings', data: {} },
+      ])
+      expect(result.current.offlineQueue).toEqual([])
     })
   })
 })

@@ -32,3 +32,54 @@ test.describe('Authenticated User State', () => {
     await expect(page.locator('text=testuser@playwright.com')).toBeVisible()
   })
 })
+
+test('keeps pending writes private across offline sign-out', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/')
+  await page.getByTestId('tab-today').click()
+  await context.setOffline(true)
+  await page.evaluate(() => {
+    const win = window as unknown as {
+      setMockUser: (user: {
+        uid: string
+        displayName: string
+        email: string
+      }) => void
+    }
+    localStorage.setItem(
+      'pendingOps:offline-a',
+      JSON.stringify([{ kind: 'delete', coll: 'history', id: 'offline-set' }]),
+    )
+    win.setMockUser({
+      uid: 'offline-a',
+      displayName: 'First account',
+      email: 'a@example.org',
+    })
+  })
+  await page.getByTestId('open-settings').click()
+  await page.getByTestId('disconnect-button').click()
+  await expect(page.getByText('Sign in with Google')).toBeVisible()
+  await page.evaluate(() => {
+    const win = window as unknown as {
+      setMockUser: (user: {
+        uid: string
+        displayName: string
+        email: string
+      }) => void
+    }
+    win.setMockUser({
+      uid: 'offline-b',
+      displayName: 'Second account',
+      email: 'b@example.org',
+    })
+  })
+  await expect(page.getByText('Second account')).toBeVisible()
+  expect(
+    await page.evaluate(() => localStorage.getItem('pendingOps:offline-a')),
+  ).toContain('offline-set')
+  expect(
+    await page.evaluate(() => localStorage.getItem('pendingOps:offline-b')),
+  ).toBeNull()
+})

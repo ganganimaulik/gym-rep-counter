@@ -78,7 +78,7 @@ describe('useAnalytics Hook', () => {
     fetchRecentExerciseSets: jest.fn().mockResolvedValue([]),
     setWorkouts: jest.fn(),
     setSettings: jest.fn(),
-    setOfflineQueue: jest.fn(),
+    activateAccount: jest.fn(),
     fetchWeightLogs: jest.fn(),
     addWeightLog: jest.fn(),
     updateWeightLog: jest.fn(),

@@ -4,9 +4,9 @@ import {
   Dispatch,
   SetStateAction,
   useCallback,
-  useEffect,
   useMemo,
 } from 'react'
+import { displayWeight, displayCalories } from '../utils/logUnits'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { randomUUID } from 'expo-crypto'
 import {
@@ -97,10 +97,11 @@ type UserDocField = 'settings' | 'workouts' | 'tdeeConfig'
 type PendingOp =
   | {
       kind: 'set'
-      coll: LogCollection
+      coll: LogCollection | 'history'
       id: string
       data: Record<string, unknown>
     }
+  | { kind: 'edit'; coll: 'history'; id: string; data: HistoryEntryUpdates }
   | { kind: 'delete'; coll: LogCollection | 'history'; id: string }
   | { kind: 'userDoc'; field: UserDocField; data: unknown }
 
@@ -149,20 +150,77 @@ const samePendingTarget = (a: PendingOp, b: PendingOp): boolean => {
   return a.coll === b.coll && a.id === b.id
 }
 
-const persistOfflineQueue = (queue: WorkoutSet[]) => {
-  if (queue.length === 0) {
-    AsyncStorage.removeItem(OFFLINE_QUEUE_KEY)
-  } else {
-    AsyncStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue))
-  }
+const queueKey = (uid: string) => 'pendingOps:' + uid
+const newSession = (uid?: string | null) => ({
+  uid,
+  ops: [] as PendingOp[],
+  loading: false,
+  flushing: false,
+})
+type Session = ReturnType<typeof newSession>
+const historyOp = (entry: WorkoutSet): PendingOp => ({
+  kind: 'set',
+  coll: 'history',
+  id: entry.id,
+  data: { ...entry },
+})
+const reviveSet = (item: SerializedWorkoutSetData): WorkoutSet =>
+  reviveTimestamps({ ...item }) as unknown as WorkoutSet
+const queuedSets = (ops: PendingOp[]) =>
+  ops.flatMap((op) =>
+    op.kind === 'set' && op.coll === 'history'
+      ? [reviveSet(op.data as unknown as SerializedWorkoutSetData)]
+      : [],
+  )
+const todaySets = (ops: PendingOp[], exerciseId?: string) => {
+  const cutoff = new Date().setHours(0, 0, 0, 0)
+  return queuedSets(ops).filter(
+    (s) =>
+      s.date?.toMillis?.() >= cutoff &&
+      (!exerciseId || s.exerciseId === exerciseId),
+  )
 }
-
-const persistPendingOps = (ops: PendingOp[]) => {
-  if (ops.length === 0) {
-    AsyncStorage.removeItem(PENDING_OPS_KEY)
-  } else {
-    AsyncStorage.setItem(PENDING_OPS_KEY, JSON.stringify(ops))
+function appendOp(ops: PendingOp[], op: PendingOp): PendingOp[] {
+  const prior = ops.find((p) => samePendingTarget(p, op))
+  let next = op
+  if (op.kind === 'edit' && prior) {
+    if (prior.kind === 'set')
+      next = historyOp(
+        mergeHistoryUpdates(
+          reviveSet(prior.data as unknown as SerializedWorkoutSetData),
+          op.data,
+        ),
+      )
+    if (prior.kind === 'edit')
+      next = { ...op, data: { ...prior.data, ...op.data } }
   }
+  return [...ops.filter((p) => p !== prior), next]
+}
+function historyPatch(updates: HistoryEntryUpdates) {
+  const patch: Record<string, unknown> = stripUndefined({ ...updates })
+  if (updates.variant === null) patch.variant = deleteField()
+  return patch
+}
+function overlayHistory(
+  rows: WorkoutSet[],
+  ops: PendingOp[],
+  additions: WorkoutSet[] = [],
+) {
+  const result = new Map(rows.map((row) => [row.id, row]))
+  for (const row of additions) result.set(row.id, row)
+  for (const op of ops) {
+    if (op.kind === 'userDoc' || op.coll !== 'history') continue
+    const row = result.get(op.id)
+    if (op.kind === 'delete') result.delete(op.id)
+    else if (row && op.kind === 'edit')
+      result.set(op.id, mergeHistoryUpdates(row, op.data))
+    else if (row && op.kind === 'set')
+      result.set(
+        op.id,
+        reviveSet(op.data as unknown as SerializedWorkoutSetData),
+      )
+  }
+  return [...result.values()]
 }
 
 // Interfaces
@@ -367,7 +425,7 @@ export interface DataHook {
   deleteJournalEntry: (id: string, user: FirebaseUser | null) => Promise<void>
   setWorkouts: Dispatch<SetStateAction<Workout[]>>
   setSettings: Dispatch<SetStateAction<Settings>>
-  setOfflineQueue: Dispatch<SetStateAction<WorkoutSet[]>>
+  activateAccount: (user: FirebaseUser | null) => Promise<void>
   saveActiveSession: (workoutId: string, exerciseIndex: number) => Promise<void>
   loadActiveSession: () => Promise<{
     workoutId: string
@@ -411,235 +469,224 @@ const defaultSettings: Settings = {
 }
 
 export const useData = (): DataHook => {
+  const [tdeeConfig, setTdeeConfig] = useState<TDEEConfig | null>(null)
   const [settings, setSettings] = useState<Settings>(defaultSettings)
   const [workouts, setWorkouts] = useState<Workout[]>(() =>
     getDefaultWorkouts(),
   )
   const [todaysCompletions, setTodaysCompletions] = useState<WorkoutSet[]>([])
-  const [offlineQueue, setOfflineQueue] = useState<WorkoutSet[]>([])
-  const [pendingOps, setPendingOps] = useState<PendingOp[]>([])
   const [historyVersion, setHistoryVersion] = useState(0)
-  const submittedKeysRef = useRef<Set<string>>(new Set())
-  const offlineSyncInFlightRef = useRef(false)
+  const submittedKeysRef = useRef(new Set<string>())
+  const [offlineQueue, showQueue] = useState<WorkoutSet[]>([])
+  const session = useRef(newSession())
+  const firstAuth = useRef(true)
+  const storage = useRef(Promise.resolve())
 
-  // Mirror of offlineQueue so stable callbacks (fetches) can read the latest
-  // queue without depending on it and changing identity on every write.
-  const offlineQueueRef = useRef<WorkoutSet[]>([])
-  useEffect(() => {
-    offlineQueueRef.current = offlineQueue
-  }, [offlineQueue])
-
-  const enqueueOfflineEntry = useCallback((entry: WorkoutSet) => {
-    setOfflineQueue((prev) => {
-      const updated = [...prev, entry]
-      persistOfflineQueue(updated)
-      return updated
-    })
-  }, [])
-
-  const removeFromOfflineQueue = useCallback((ids: string[]) => {
-    const idSet = new Set(ids)
-    setOfflineQueue((prev) => {
-      const remaining = prev.filter((entry) => !idSet.has(entry.id))
-      if (remaining.length === prev.length) return prev
-      persistOfflineQueue(remaining)
-      return remaining
-    })
-  }, [])
-
-  const updateOfflineQueueEntry = useCallback(
-    (entryId: string, updates: HistoryEntryUpdates) => {
-      setOfflineQueue((prev) => {
-        if (!prev.some((entry) => entry.id === entryId)) return prev
-        const updated = prev.map((entry) =>
-          entry.id === entryId ? mergeHistoryUpdates(entry, updates) : entry,
-        )
-        persistOfflineQueue(updated)
-        return updated
+  // Serialize snapshots across sign-out and rapid re-login. Only a matching
+  // session can acknowledge a write, even when the same UID signs in again.
+  const publish = useCallback((owner: Session, ops: PendingOp[]) => {
+    if (session.current !== owner) return
+    owner.ops = ops
+    showQueue(queuedSets(ops))
+    if (!owner.uid || owner.loading) return
+    const key = queueKey(owner.uid)
+    storage.current = storage.current
+      .then(async () => {
+        if (ops.length) await AsyncStorage.setItem(key, JSON.stringify(ops))
+        else await AsyncStorage.removeItem(key)
       })
-    },
-    [],
-  )
-
-  const enqueuePendingOp = useCallback((op: PendingOp): PendingOp => {
-    setPendingOps((prev) => {
-      const updated = [
-        ...prev.filter((existing) => !samePendingTarget(existing, op)),
-        op,
-      ]
-      persistPendingOps(updated)
-      return updated
-    })
-    return op
+      .catch((e) => console.error('Failed to persist pending writes', e))
   }, [])
 
-  const removePendingOp = useCallback((op: PendingOp) => {
-    setPendingOps((prev) => {
-      if (!prev.includes(op)) return prev
-      const remaining = prev.filter((existing) => existing !== op)
-      persistPendingOps(remaining)
-      return remaining
-    })
-  }, [])
-
-  // Sets queued locally but not yet confirmed by the server. They drive the
-  // set-completion UI, so they must survive refetches and app restarts.
-  const getQueuedTodaysCompletions = useCallback(
-    (queue: WorkoutSet[], exerciseId?: string): WorkoutSet[] => {
-      const today = new Date()
-      today.setHours(0, 0, 0, 0)
-      const cutoff = today.getTime()
-      return queue.filter(
-        (entry) =>
-          entry.date &&
-          typeof entry.date.toMillis === 'function' &&
-          entry.date.toMillis() >= cutoff &&
-          (!exerciseId || entry.exerciseId === exerciseId),
-      )
-    },
-    [],
-  )
-
-  const loadOfflineQueue = useCallback(async () => {
-    try {
-      const queue = await AsyncStorage.getItem(OFFLINE_QUEUE_KEY)
-      if (queue) {
-        const parsedQueue = JSON.parse(queue)
-        if (Array.isArray(parsedQueue)) {
-          const validQueue = parsedQueue
-            .filter(
-              (item) =>
-                item && item.date && typeof item.date.seconds === 'number',
-            )
-            .map((item: SerializedWorkoutSetData) => ({
-              ...item,
-              date: new Timestamp(item.date.seconds, item.date.nanoseconds),
-              startTime: isSerializedTimestamp(item.startTime)
-                ? new Timestamp(
-                    item.startTime.seconds,
-                    item.startTime.nanoseconds,
-                  )
-                : null,
-            }))
-          // Entries queued before this load finished must survive it.
-          setOfflineQueue((prev) => {
-            const merged = [
-              ...validQueue.filter((l) => !prev.some((p) => p.id === l.id)),
-              ...prev,
+  const activateAccount = useCallback(
+    async (user: FirebaseUser | null) => {
+      const restored = firstAuth.current
+      firstAuth.current = false
+      const owner = newSession(user?.uid ?? null)
+      session.current = owner
+      submittedKeysRef.current.clear()
+      showQueue([])
+      setTodaysCompletions([])
+      setWeightLogs([])
+      setCalorieLogs([])
+      setJournalEntries([])
+      setTdeeConfig(null)
+      if (!user) {
+        // An unowned legacy queue on a signed-out device must never be
+        // attributed to a subsequent account on its next cold start.
+        if (restored)
+          await AsyncStorage.setItem('queueOwnerChecked', '1').catch(
+            console.error,
+          )
+        return
+      }
+      owner.loading = true
+      try {
+        await storage.current
+        const stored = await AsyncStorage.getItem(queueKey(user.uid))
+        // The old global queues have no owner. Only the account restored at
+        // startup can adopt them, never a later interactive sign-in.
+        const legacy =
+          restored &&
+          !stored &&
+          !(await AsyncStorage.getItem('queueOwnerChecked'))
+            ? await Promise.all([
+                AsyncStorage.getItem(OFFLINE_QUEUE_KEY),
+                AsyncStorage.getItem(PENDING_OPS_KEY),
+              ])
+            : []
+        if (session.current !== owner) return
+        const ops: PendingOp[] = stored
+          ? JSON.parse(stored)
+          : [
+              ...JSON.parse(legacy[0] || '[]').map(historyOp),
+              ...JSON.parse(legacy[1] || '[]'),
             ]
-            if (prev.length > 0) persistOfflineQueue(merged)
-            return merged
-          })
-          // Surface today's unconfirmed sets even if a completions fetch
-          // already ran (or can't run because we're offline).
-          const todaysQueued = getQueuedTodaysCompletions(validQueue)
-          if (todaysQueued.length > 0) {
-            setTodaysCompletions((prev) => {
-              const additions = todaysQueued.filter(
-                (q) => !prev.some((p) => p.id === q.id),
-              )
-              return additions.length > 0 ? [...prev, ...additions] : prev
-            })
+        owner.loading = false
+        if (!Array.isArray(ops)) throw new Error('Invalid offline queue')
+        const merged = owner.ops.reduce(appendOp, ops)
+        publish(owner, merged)
+        setTodaysCompletions((prev) =>
+          overlayHistory(prev, merged, todaySets(merged)),
+        )
+        if (legacy.some(Boolean)) {
+          await storage.current
+          if (await AsyncStorage.getItem(queueKey(user.uid))) {
+            await AsyncStorage.multiRemove([OFFLINE_QUEUE_KEY, PENDING_OPS_KEY])
           }
         }
+        if (restored) await AsyncStorage.setItem('queueOwnerChecked', '1')
+      } catch (error) {
+        console.error('Failed to restore offline writes', error)
+      } finally {
+        owner.loading = false
       }
-    } catch (e) {
-      console.error('Failed to load offline queue.', e)
-    }
-  }, [getQueuedTodaysCompletions])
+    },
+    [publish],
+  )
 
-  const loadPendingOps = useCallback(async () => {
-    try {
-      const raw = await AsyncStorage.getItem(PENDING_OPS_KEY)
-      if (!raw) return
-      const parsed = JSON.parse(raw)
-      if (!Array.isArray(parsed)) return
-      const validOps = (parsed as PendingOp[]).filter(
-        (op) =>
-          op &&
-          ((op.kind === 'set' &&
-            typeof op.coll === 'string' &&
-            typeof op.id === 'string' &&
-            op.data != null) ||
-            (op.kind === 'delete' &&
-              typeof op.coll === 'string' &&
-              typeof op.id === 'string') ||
-            (op.kind === 'userDoc' && typeof op.field === 'string')),
-      )
-      // Ops queued before this load finished are newer and win on conflict.
-      setPendingOps((prev) => {
-        const merged = [
-          ...validOps.filter((l) => !prev.some((p) => samePendingTarget(p, l))),
-          ...prev,
-        ]
-        if (prev.length > 0) persistPendingOps(merged)
-        return merged
-      })
-    } catch (e) {
-      console.error('Failed to load pending ops.', e)
-    }
-  }, [])
+  const acknowledge = useCallback(
+    (owner: Session, sent: PendingOp[]) => {
+      const remaining = owner.ops.filter((op) => !sent.includes(op))
+      if (remaining.length !== owner.ops.length) publish(owner, remaining)
+    },
+    [publish],
+  )
 
-  useEffect(() => {
-    loadOfflineQueue()
-    loadPendingOps()
-  }, [loadOfflineQueue, loadPendingOps])
+  const enqueue = useCallback(
+    (user: FirebaseUser, ops: PendingOp[]) => {
+      const owner = session.current
+      if (owner.uid === undefined) owner.uid = user.uid
+      if (owner.uid !== user.uid) return
+      publish(owner, ops.reduce(appendOp, owner.ops))
+      return owner
+    },
+    [publish],
+  )
 
-  // Queue the op, then echo it to Firestore in the background. The queued
-  // copy is dropped once the server confirms; until then syncOfflineQueue
-  // retries it whenever connectivity returns.
   const syncLogDoc = useCallback(
-    (
-      user: FirebaseUser,
-      op: Extract<PendingOp, { kind: 'set' | 'delete' }>,
-    ) => {
-      enqueuePendingOp(op)
+    (user: FirebaseUser, op: PendingOp) => {
+      const owner = enqueue(user, [op])
+      if (!owner) return
+      const latest = owner.ops[owner.ops.length - 1]
       void (async () => {
         try {
-          const docRef = doc(db, 'users', user.uid, op.coll, op.id)
-          if (op.kind === 'set') {
-            await setDoc(docRef, stripUndefined({ ...op.data, id: op.id }))
+          if (latest.kind === 'userDoc') {
+            const ref = doc(db, 'users', user.uid)
+            if (latest.data === null)
+              await updateDoc(ref, { [latest.field]: deleteField() })
+            else
+              await setDoc(
+                ref,
+                { [latest.field]: latest.data },
+                { merge: true },
+              )
           } else {
-            await deleteDoc(docRef)
+            const ref = doc(db, 'users', user.uid, latest.coll, latest.id)
+            if (latest.kind === 'delete') await deleteDoc(ref)
+            else if (latest.kind === 'edit')
+              await updateDoc(ref, historyPatch(latest.data))
+            else
+              await setDoc(
+                ref,
+                stripUndefined(
+                  reviveTimestamps({ ...latest.data, id: latest.id }),
+                ),
+              )
           }
-          removePendingOp(op)
-        } catch (e) {
-          console.error(
-            `Failed to sync ${op.coll} write, will retry when online.`,
-            e,
-          )
+          acknowledge(owner, [latest])
+        } catch (error) {
+          console.error('Write remains queued for retry', error)
         }
       })()
     },
-    [enqueuePendingOp, removePendingOp],
+    [enqueue, acknowledge],
   )
 
   const syncUserDocField = useCallback(
     (user: FirebaseUser, field: UserDocField, data: unknown) => {
-      const op = enqueuePendingOp({ kind: 'userDoc', field, data })
-      void (async () => {
-        try {
-          const userDocRef = doc(db, 'users', user.uid)
-          if (data === null) {
-            await updateDoc(userDocRef, { [field]: deleteField() })
-          } else {
-            await setDoc(userDocRef, { [field]: data }, { merge: true })
-          }
-          removePendingOp(op)
-        } catch (e) {
-          console.error(
-            `Failed to sync ${field} to Firestore, will retry when online.`,
-            e,
-          )
-        }
-      })()
+      syncLogDoc(user, { kind: 'userDoc', field, data })
     },
-    [enqueuePendingOp, removePendingOp],
+    [syncLogDoc],
+  )
+
+  const syncOfflineQueue = useCallback(
+    async (user: FirebaseUser) => {
+      const owner = session.current
+      if (
+        owner.uid !== user.uid ||
+        owner.loading ||
+        owner.flushing ||
+        !owner.ops.length
+      )
+        return
+      owner.flushing = true
+      try {
+        // A rejected preference must never block a workout or another log.
+        await Promise.all(
+          owner.ops.map(async (op) => {
+            try {
+              const batch = writeBatch(db)
+              if (op.kind === 'userDoc') {
+                batch.set(
+                  doc(db, 'users', user.uid),
+                  { [op.field]: op.data === null ? deleteField() : op.data },
+                  { merge: true },
+                )
+              } else {
+                const ref = doc(db, 'users', user.uid, op.coll, op.id)
+                if (op.kind === 'delete') batch.delete(ref)
+                else if (op.kind === 'edit')
+                  batch.update(ref, historyPatch(op.data))
+                else
+                  batch.set(
+                    ref,
+                    stripUndefined(reviveTimestamps({ ...op.data, id: op.id })),
+                  )
+              }
+              await batch.commit()
+              acknowledge(owner, [op])
+            } catch (error) {
+              console.error('Failed to sync offline queue', error)
+            }
+          }),
+        )
+      } finally {
+        owner.flushing = false
+      }
+    },
+    [acknowledge],
   )
 
   const loadSettings = useCallback(async (): Promise<Settings> => {
     try {
-      const savedSettings = await AsyncStorage.getItem('repCounterSettings')
+      const pending = session.current.ops.find(
+        (op) => op.kind === 'userDoc' && op.field === 'settings',
+      )
+      const savedSettings =
+        pending?.kind === 'userDoc'
+          ? JSON.stringify(pending.data)
+          : await AsyncStorage.getItem('repCounterSettings')
       if (savedSettings) {
         const parsed = JSON.parse(savedSettings)
         // Merge with defaults to ensure new settings properties have values for existing users
@@ -675,20 +722,20 @@ export const useData = (): DataHook => {
   )
 
   const loadGuestCompletions = useCallback(async (exerciseId?: string) => {
+    const owner = session.current
     try {
       const raw = await AsyncStorage.getItem(
         `todaysCompletions-${getLocalDateString()}`,
       )
+      if (session.current !== owner) return
       const entries: SerializedWorkoutSetData[] = raw ? JSON.parse(raw) : []
       setTodaysCompletions(
         entries
           .filter((item) => !exerciseId || item.exerciseId === exerciseId)
-          .map((item) => ({
-            ...item,
-            date: new Timestamp(item.date.seconds, item.date.nanoseconds),
-          })),
+          .map(reviveSet),
       )
     } catch (e) {
+      if (session.current !== owner) return
       console.error("Failed to fetch guest's today's completions", e)
       setTodaysCompletions([])
     }
@@ -696,6 +743,7 @@ export const useData = (): DataHook => {
 
   const fetchAllTodaysCompletions = useCallback(
     async (user: FirebaseUser | null) => {
+      const owner = session.current
       if (!user) return loadGuestCompletions()
 
       const today = new Date()
@@ -711,27 +759,32 @@ export const useData = (): DataHook => {
         )
         const q = query(historyCollectionRef, where('date', '>=', startOfToday))
         const querySnapshot = await getDocs(q)
+        if (session.current !== owner) return
         const todaysSets = querySnapshot.docs.map((doc) => ({
           id: doc.id,
           ...doc.data(),
         })) as WorkoutSet[]
-        const queued = getQueuedTodaysCompletions(
-          offlineQueueRef.current,
-        ).filter((q) => !todaysSets.some((s) => s.id === q.id))
-        setTodaysCompletions([...todaysSets, ...queued])
+        const ops = session.current.ops
+        if (owner.uid === undefined || owner.uid === user.uid)
+          setTodaysCompletions(overlayHistory(todaysSets, ops, todaySets(ops)))
       } catch (e) {
+        if (session.current !== owner) return
         console.error("Failed to fetch all of today's completions", e)
-        setTodaysCompletions(
-          getQueuedTodaysCompletions(offlineQueueRef.current),
-        )
+        setTodaysCompletions(todaySets(session.current.ops))
       }
     },
-    [getQueuedTodaysCompletions, loadGuestCompletions],
+    [loadGuestCompletions],
   )
 
   const loadWorkouts = useCallback(async (): Promise<Workout[]> => {
     try {
-      const savedWorkouts = await AsyncStorage.getItem('workouts')
+      const pending = session.current.ops.find(
+        (op) => op.kind === 'userDoc' && op.field === 'workouts',
+      )
+      const savedWorkouts =
+        pending?.kind === 'userDoc'
+          ? JSON.stringify(pending.data)
+          : await AsyncStorage.getItem('workouts')
       if (savedWorkouts) {
         const parsed = JSON.parse(savedWorkouts)
         if (Array.isArray(parsed) && parsed.length > 0) {
@@ -797,21 +850,7 @@ export const useData = (): DataHook => {
         const newEntry: WorkoutSet = { ...newEntryBase, id: docRef.id }
         setTodaysCompletions((prev) => [...prev, newEntry])
         setHistoryVersion((v) => v + 1)
-        enqueueOfflineEntry(newEntry)
-
-        // Background sync: on server ack drop the queued copy; otherwise
-        // syncOfflineQueue retries the write at the same doc id (idempotent).
-        void (async () => {
-          try {
-            await setDoc(docRef, newEntry)
-            removeFromOfflineQueue([docRef.id])
-          } catch (e) {
-            console.error(
-              'Failed to sync history entry, will retry when online.',
-              e,
-            )
-          }
-        })()
+        syncLogDoc(user, historyOp(newEntry))
         return newEntry.id
       } else {
         // Guest user
@@ -850,7 +889,7 @@ export const useData = (): DataHook => {
         }
       }
     },
-    [enqueueOfflineEntry, removeFromOfflineQueue],
+    [syncLogDoc],
   )
 
   const updateHistoryEntry = useCallback(
@@ -869,24 +908,13 @@ export const useData = (): DataHook => {
         )
 
       if (user) {
-        // Keep any queued copy in sync so a later flush doesn't resurrect
-        // stale data.
-        updateOfflineQueueEntry(entryId, updates)
-        try {
-          const docRef = doc(db, 'users', user.uid, 'history', entryId)
-          // variant: null means "remove" — translate to a field delete.
-          const { variant, ...rest } = updates
-          const firestoreUpdates: Record<string, unknown> = { ...rest }
-          if (variant === null) {
-            firestoreUpdates.variant = deleteField()
-          } else if (variant !== undefined) {
-            firestoreUpdates.variant = variant
-          }
-          await updateDoc(docRef, firestoreUpdates)
-          syncTodaysCompletions()
-        } catch (e) {
-          console.error('Failed to update history entry', e)
-        }
+        syncLogDoc(user, {
+          kind: 'edit',
+          coll: 'history',
+          id: entryId,
+          data: updates,
+        })
+        syncTodaysCompletions()
       } else {
         // Guest user
         try {
@@ -924,7 +952,7 @@ export const useData = (): DataHook => {
         }
       }
     },
-    [updateOfflineQueueEntry],
+    [syncLogDoc],
   )
 
   const deleteHistoryEntry = useCallback(
@@ -937,19 +965,7 @@ export const useData = (): DataHook => {
         )
 
       if (user) {
-        // Drop any queued copy so a later flush doesn't resurrect the entry.
-        removeFromOfflineQueue([entryId])
-        if (quickUndo) {
-          // Undo can arrive before the original write is acknowledged.
-          syncLogDoc(user, { kind: 'delete', coll: 'history', id: entryId })
-        } else {
-          try {
-            await deleteDoc(doc(db, 'users', user.uid, 'history', entryId))
-          } catch (e) {
-            console.error('Failed to delete history entry', e)
-            return
-          }
-        }
+        syncLogDoc(user, { kind: 'delete', coll: 'history', id: entryId })
         syncTodaysCompletions()
         setHistoryVersion((v) => v + 1)
       } else {
@@ -991,7 +1007,7 @@ export const useData = (): DataHook => {
         }
       }
     },
-    [removeFromOfflineQueue, syncLogDoc],
+    [syncLogDoc],
   )
 
   const fetchHistory = useCallback(
@@ -1022,7 +1038,7 @@ export const useData = (): DataHook => {
             ...doc.data(),
           })) as WorkoutSet[]
 
-          return newHistory
+          return overlayHistory(newHistory, session.current.ops)
         } catch (e) {
           console.error('Failed to fetch history', e)
           return []
@@ -1035,10 +1051,7 @@ export const useData = (): DataHook => {
           if (!savedHistoryRaw) return []
 
           const allHistory = JSON.parse(savedHistoryRaw)
-            .map((item: SerializedWorkoutSetData) => ({
-              ...item,
-              date: new Timestamp(item.date.seconds, item.date.nanoseconds),
-            }))
+            .map(reviveSet)
             .sort(
               (a: WorkoutSet, b: WorkoutSet) =>
                 b.date.toMillis() - a.date.toMillis(),
@@ -1065,6 +1078,7 @@ export const useData = (): DataHook => {
 
   const fetchTodaysCompletions = useCallback(
     async (user: FirebaseUser | null, exerciseId: string) => {
+      const owner = session.current
       if (user) {
         const today = new Date()
         today.setHours(0, 0, 0, 0)
@@ -1083,26 +1097,26 @@ export const useData = (): DataHook => {
             where('date', '>=', startOfToday),
           )
           const querySnapshot = await getDocs(q)
+          if (session.current !== owner) return
           const todaysSets = querySnapshot.docs.map((doc) => ({
             id: doc.id,
             ...doc.data(),
           })) as WorkoutSet[]
-          const queued = getQueuedTodaysCompletions(
-            offlineQueueRef.current,
-            exerciseId,
-          ).filter((q) => !todaysSets.some((s) => s.id === q.id))
-          setTodaysCompletions([...todaysSets, ...queued])
+          const ops = session.current.ops
+          if (owner.uid === undefined || owner.uid === user.uid)
+            setTodaysCompletions(
+              overlayHistory(todaysSets, ops, todaySets(ops, exerciseId)),
+            )
         } catch (e) {
+          if (session.current !== owner) return
           console.error("Failed to fetch today's completions", e)
-          setTodaysCompletions(
-            getQueuedTodaysCompletions(offlineQueueRef.current, exerciseId),
-          )
+          setTodaysCompletions(todaySets(session.current.ops, exerciseId))
         }
       } else {
         await loadGuestCompletions(exerciseId)
       }
     },
-    [getQueuedTodaysCompletions, loadGuestCompletions],
+    [loadGuestCompletions],
   )
 
   const isSetCompleted = useCallback(
@@ -1168,24 +1182,25 @@ export const useData = (): DataHook => {
         )
         if (setsToRemove.length === 0) return
 
-        // Drop queued copies so a later flush doesn't resurrect reset sets.
-        removeFromOfflineQueue(setsToRemove.map((s) => s.id))
-
-        try {
-          const batch = writeBatch(db)
-          setsToRemove.forEach((s) => {
-            const docRef = doc(db, 'users', user.uid, 'history', s.id)
-            batch.delete(docRef)
-          })
-          await batch.commit()
-
-          setTodaysCompletions((prev) =>
-            prev.filter((c) => !setsToRemove.some((r) => r.id === c.id)),
-          )
-          setHistoryVersion((v) => v + 1)
-        } catch (e) {
-          console.error('Failed to reset sets', e)
-        }
+        const deletes = setsToRemove.map(
+          ({ id }): PendingOp => ({ kind: 'delete', coll: 'history', id }),
+        )
+        const owner = enqueue(user, deletes)
+        if (!owner) return
+        setTodaysCompletions((prev) => overlayHistory(prev, deletes))
+        setHistoryVersion((v) => v + 1)
+        void (async () => {
+          try {
+            const batch = writeBatch(db)
+            setsToRemove.forEach((s) =>
+              batch.delete(doc(db, 'users', user.uid, 'history', s.id)),
+            )
+            await batch.commit()
+            acknowledge(owner, deletes)
+          } catch (error) {
+            console.error('Failed to reset sets', error)
+          }
+        })()
       } else {
         // Guest user
         try {
@@ -1238,7 +1253,7 @@ export const useData = (): DataHook => {
         }
       }
     },
-    [todaysCompletions, removeFromOfflineQueue],
+    [todaysCompletions, enqueue, acknowledge],
   )
 
   const migrateGuestHistory = useCallback(
@@ -1261,10 +1276,7 @@ export const useData = (): DataHook => {
             (item) =>
               item && item.date && typeof item.date.seconds === 'number',
           )
-          .map((item: SerializedWorkoutSetData) => ({
-            ...item,
-            date: new Timestamp(item.date.seconds, item.date.nanoseconds),
-          }))
+          .map(reviveSet)
 
         if (guestHistory.length === 0) return []
 
@@ -1278,7 +1290,7 @@ export const useData = (): DataHook => {
         const migratedEntries: WorkoutSet[] = []
 
         guestHistory.forEach((entry) => {
-          const docRef = doc(historyCollectionRef)
+          const docRef = doc(historyCollectionRef, encodeURIComponent(entry.id))
           const migrated = { ...entry, id: docRef.id }
           batch.set(docRef, migrated)
           migratedEntries.push(migrated)
@@ -1447,88 +1459,32 @@ export const useData = (): DataHook => {
     [],
   )
 
-  const syncOfflineQueue = useCallback(
-    async (user: FirebaseUser) => {
-      const entriesToSync = offlineQueue
-      const opsToSync = pendingOps
-      if (entriesToSync.length === 0 && opsToSync.length === 0) return
-      // Two triggers (connectivity effect + login sync) can overlap; a second
-      // flush of the same entries would double-write.
-      if (offlineSyncInFlightRef.current) return
-      offlineSyncInFlightRef.current = true
-
-      console.log(
-        `Syncing ${entriesToSync.length} offline entries and ${opsToSync.length} pending ops...`,
-      )
-      const batch = writeBatch(db)
-      const historyCollectionRef = collection(db, 'users', user.uid, 'history')
-
-      // History entries flush at their pre-assigned doc ids, so this stays
-      // idempotent with a direct write that is still hanging for the same set.
-      entriesToSync.forEach((entry) => {
-        batch.set(
-          doc(historyCollectionRef, entry.id),
-          stripUndefined(reviveTimestamps({ ...entry })),
-        )
-      })
-
-      // Coalesce user-doc field ops into a single merge write; batches apply
-      // per-doc writes in order but one write is simpler and cheaper.
-      const userDocUpdates: Record<string, unknown> = {}
-      opsToSync.forEach((op) => {
-        if (op.kind === 'set') {
-          batch.set(
-            doc(db, 'users', user.uid, op.coll, op.id),
-            stripUndefined(reviveTimestamps({ ...op.data, id: op.id })),
-          )
-        } else if (op.kind === 'delete') {
-          batch.delete(doc(db, 'users', user.uid, op.coll, op.id))
-        } else {
-          userDocUpdates[op.field] = op.data === null ? deleteField() : op.data
-        }
-      })
-      if (Object.keys(userDocUpdates).length > 0) {
-        batch.set(doc(db, 'users', user.uid), userDocUpdates, { merge: true })
-      }
-
-      try {
-        await batch.commit()
-        // Only drop what was flushed — entries/ops queued mid-commit must
-        // survive.
-        removeFromOfflineQueue(entriesToSync.map((entry) => entry.id))
-        setPendingOps((prev) => {
-          const remaining = prev.filter((op) => !opsToSync.includes(op))
-          if (remaining.length === prev.length) return prev
-          persistPendingOps(remaining)
-          return remaining
-        })
-        console.log('Offline queue synced successfully.')
-      } catch (e) {
-        console.error('Failed to sync offline queue', e)
-      } finally {
-        offlineSyncInFlightRef.current = false
-      }
-    },
-    [offlineQueue, pendingOps, removeFromOfflineQueue],
-  )
-
   const syncUserData = useCallback(
     async (
       firebaseUser: FirebaseUser,
       localSettings: Settings,
       localWorkouts: Workout[],
     ) => {
+      const owner = session.current
       try {
+        // Replay before migration so a stalled guest upload cannot block
+        // pending account writes. The SDK applies these locally on dispatch.
+        void syncOfflineQueue(firebaseUser)
         // Step 1: Migrate local data to Firestore
         await migrateGuestHistory(firebaseUser)
+        if (session.current !== owner) return
         await migrateGuestWeightLogs(firebaseUser)
+        if (session.current !== owner) return
         await migrateGuestCalorieLogs(firebaseUser)
+        if (session.current !== owner) return
         await migrateGuestJournalEntries(firebaseUser)
+        if (session.current !== owner) return
         await migrateGuestTDEEConfig(firebaseUser)
-        await syncOfflineQueue(firebaseUser)
+        if (session.current !== owner) return
 
         const userDocRef = doc(db, 'users', firebaseUser.uid)
         const userDoc = await getDoc(userDocRef)
+        if (session.current !== owner) return
 
         // Step 2: Create user document if it doesn't exist
         if (!userDoc.exists()) {
@@ -1544,8 +1500,12 @@ export const useData = (): DataHook => {
         // Step 3: Fetch all data from Firestore to ensure local state is a mirror of the server
         console.log('Fetching latest user data from Firestore...')
         const freshUserDoc = await getDoc(userDocRef) // Re-fetch in case it was just created
+        if (session.current !== owner) return
         if (freshUserDoc.exists()) {
-          const userData = freshUserDoc.data()
+          const userData = { ...freshUserDoc.data() }
+          for (const op of owner.ops) {
+            if (op.kind === 'userDoc') userData[op.field] = op.data
+          }
           // Sync Settings
           if (userData.settings) {
             // Merge with defaults to ensure new settings properties have values for existing users
@@ -1556,6 +1516,7 @@ export const useData = (): DataHook => {
               JSON.stringify(mergedSettings),
             )
           }
+          if (session.current !== owner) return
           // Sync Workouts
           if (
             userData.workouts &&
@@ -1568,6 +1529,7 @@ export const useData = (): DataHook => {
               JSON.stringify(userData.workouts),
             )
           }
+          if (session.current !== owner) return
           // Sync TDEE Config
           if (userData.tdeeConfig) {
             setTdeeConfig(userData.tdeeConfig)
@@ -1578,6 +1540,7 @@ export const useData = (): DataHook => {
           }
         }
 
+        if (session.current !== owner) return
         // Step 4: Fetch a fresh copy of today's completions
         await fetchAllTodaysCompletions(firebaseUser)
       } catch (error) {
@@ -1620,10 +1583,13 @@ export const useData = (): DataHook => {
             orderBy('date', 'desc'),
           )
           const querySnapshot = await getDocs(q)
-          return querySnapshot.docs.map((doc) => ({
-            id: doc.id,
-            ...doc.data(),
-          })) as WorkoutSet[]
+          return overlayHistory(
+            querySnapshot.docs.map((doc) => ({
+              id: doc.id,
+              ...doc.data(),
+            })) as WorkoutSet[],
+            session.current.ops,
+          )
         } catch (e) {
           if (propagateErrors) throw e
           console.error('Failed to fetch full history', e)
@@ -1637,10 +1603,7 @@ export const useData = (): DataHook => {
           if (!savedHistoryRaw) return []
 
           const allHistory = JSON.parse(savedHistoryRaw)
-            .map((item: SerializedWorkoutSetData) => ({
-              ...item,
-              date: new Timestamp(item.date.seconds, item.date.nanoseconds),
-            }))
+            .map(reviveSet)
             .filter((item: WorkoutSet) => item.date.toDate() >= cutoffDate)
             .sort(
               (a: WorkoutSet, b: WorkoutSet) =>
@@ -1714,7 +1677,7 @@ export const useData = (): DataHook => {
             query(base, startAfter(page.docs[page.docs.length - 1])),
           )
         }
-        return rows
+        return overlayHistory(rows, session.current.ops)
       }
 
       const savedHistoryRaw = await AsyncStorage.getItem('guestHistory')
@@ -1726,10 +1689,7 @@ export const useData = (): DataHook => {
           (item: SerializedWorkoutSetData) =>
             item?.exerciseId === exerciseId && item?.date,
         )
-        .map((item: SerializedWorkoutSetData) => ({
-          ...item,
-          date: new Timestamp(item.date.seconds, item.date.nanoseconds),
-        }))
+        .map(reviveSet)
         .sort(
           (a: WorkoutSet, b: WorkoutSet) =>
             b.date.toMillis() - a.date.toMillis(),
@@ -1739,17 +1699,19 @@ export const useData = (): DataHook => {
     [],
   )
 
-  const [weightLogs, setWeightLogs] = useState<WeightLog[]>([])
-  const [calorieLogs, setCalorieLogs] = useState<CalorieLog[]>([])
+  const [rawWeightLogs, setWeightLogs] = useState<WeightLog[]>([])
+  const [rawCalorieLogs, setCalorieLogs] = useState<CalorieLog[]>([])
   const [journalEntries, setJournalEntries] = useState<JournalEntry[]>([])
 
   const fetchWeightLogs = useCallback(
     async (user: FirebaseUser | null): Promise<WeightLog[]> => {
+      const owner = session.current
       if (user) {
         try {
           const collRef = collection(db, 'users', user.uid, 'weightLogs')
           const q = query(collRef, orderBy('date', 'desc'))
           const querySnapshot = await getDocs(q)
+          if (session.current !== owner) return []
           const logs = querySnapshot.docs.map((doc) => ({
             id: doc.id,
             ...doc.data(),
@@ -1757,6 +1719,7 @@ export const useData = (): DataHook => {
           setWeightLogs(logs)
           return logs
         } catch (e) {
+          if (session.current !== owner) return []
           console.error('Failed to fetch weight logs', e)
           return []
         }
@@ -1765,6 +1728,7 @@ export const useData = (): DataHook => {
         try {
           const key = 'guestWeightLogs'
           const savedRaw = await AsyncStorage.getItem(key)
+          if (session.current !== owner) return []
           if (!savedRaw) {
             setWeightLogs([])
             return []
@@ -1784,6 +1748,7 @@ export const useData = (): DataHook => {
           setWeightLogs(guestLogs)
           return guestLogs
         } catch (e) {
+          if (session.current !== owner) return []
           console.error('Failed to fetch guest weight logs', e)
           return []
         }
@@ -1796,6 +1761,7 @@ export const useData = (): DataHook => {
     async (weight: number, date: Date, user: FirebaseUser | null) => {
       const newLogBase = {
         weight,
+        weightUnit: tdeeConfig?.weightUnit ?? 'kg',
         date: Timestamp.fromDate(date),
       }
 
@@ -1847,7 +1813,7 @@ export const useData = (): DataHook => {
         }
       }
     },
-    [syncLogDoc],
+    [syncLogDoc, tdeeConfig?.weightUnit],
   )
 
   const updateWeightLog = useCallback(
@@ -1859,6 +1825,7 @@ export const useData = (): DataHook => {
     ) => {
       const updates = {
         weight,
+        weightUnit: tdeeConfig?.weightUnit ?? 'kg',
         date: Timestamp.fromDate(date),
       }
 
@@ -1904,7 +1871,7 @@ export const useData = (): DataHook => {
         }
       }
     },
-    [syncLogDoc],
+    [syncLogDoc, tdeeConfig?.weightUnit],
   )
 
   const deleteWeightLog = useCallback(
@@ -1946,11 +1913,13 @@ export const useData = (): DataHook => {
 
   const fetchCalorieLogs = useCallback(
     async (user: FirebaseUser | null): Promise<CalorieLog[]> => {
+      const owner = session.current
       if (user) {
         try {
           const collRef = collection(db, 'users', user.uid, 'calorieLogs')
           const q = query(collRef, orderBy('date', 'desc'))
           const querySnapshot = await getDocs(q)
+          if (session.current !== owner) return []
           const logs = querySnapshot.docs.map((doc) => ({
             id: doc.id,
             ...doc.data(),
@@ -1958,6 +1927,7 @@ export const useData = (): DataHook => {
           setCalorieLogs(logs)
           return logs
         } catch (e) {
+          if (session.current !== owner) return []
           console.error('Failed to fetch calorie logs', e)
           return []
         }
@@ -1966,6 +1936,7 @@ export const useData = (): DataHook => {
         try {
           const key = 'guestCalorieLogs'
           const savedRaw = await AsyncStorage.getItem(key)
+          if (session.current !== owner) return []
           if (!savedRaw) {
             setCalorieLogs([])
             return []
@@ -1985,6 +1956,7 @@ export const useData = (): DataHook => {
           setCalorieLogs(guestLogs)
           return guestLogs
         } catch (e) {
+          if (session.current !== owner) return []
           console.error('Failed to fetch guest calorie logs', e)
           return []
         }
@@ -1997,6 +1969,7 @@ export const useData = (): DataHook => {
     async (calories: number, date: Date, user: FirebaseUser | null) => {
       const newLogBase = {
         calories,
+        energyUnit: tdeeConfig?.energyUnit ?? 'cal',
         date: Timestamp.fromDate(date),
       }
 
@@ -2048,7 +2021,7 @@ export const useData = (): DataHook => {
         }
       }
     },
-    [syncLogDoc],
+    [syncLogDoc, tdeeConfig?.energyUnit],
   )
 
   const updateCalorieLog = useCallback(
@@ -2060,6 +2033,7 @@ export const useData = (): DataHook => {
     ) => {
       const updates = {
         calories,
+        energyUnit: tdeeConfig?.energyUnit ?? 'cal',
         date: Timestamp.fromDate(date),
       }
 
@@ -2105,7 +2079,7 @@ export const useData = (): DataHook => {
         }
       }
     },
-    [syncLogDoc],
+    [syncLogDoc, tdeeConfig?.energyUnit],
   )
 
   const deleteCalorieLog = useCallback(
@@ -2146,17 +2120,35 @@ export const useData = (): DataHook => {
   )
 
   // TDEE Config persistence
-  const [tdeeConfig, setTdeeConfig] = useState<TDEEConfig | null>(null)
+
+  const weightLogs = useMemo(
+    () => rawWeightLogs.map((log) => displayWeight(log, tdeeConfig)),
+    [rawWeightLogs, tdeeConfig],
+  )
+  const calorieLogs = useMemo(
+    () => rawCalorieLogs.map((log) => displayCalories(log, tdeeConfig)),
+    [rawCalorieLogs, tdeeConfig],
+  )
 
   const loadTDEEConfig = useCallback(
     async (user?: FirebaseUser | null): Promise<TDEEConfig | null> => {
+      const owner = session.current
       try {
         if (user) {
+          const pending = owner.ops.find(
+            (op) => op.kind === 'userDoc' && op.field === 'tdeeConfig',
+          )
+          if (pending?.kind === 'userDoc') {
+            const config = pending.data as TDEEConfig | null
+            setTdeeConfig(config)
+            return config
+          }
           // Always fetch from Firestore for signed-in users to ensure
           // cross-device changes are picked up.
           try {
             const userDocRef = doc(db, 'users', user.uid)
             const userDoc = await getDoc(userDocRef)
+            if (session.current !== owner) return null
             if (userDoc.exists()) {
               const userData = userDoc.data()
               if (userData && userData.tdeeConfig) {
@@ -2169,12 +2161,14 @@ export const useData = (): DataHook => {
               }
             }
           } catch (networkError) {
+            if (session.current !== owner) return null
             // Firestore fetch failed (likely offline) — fall back to cache
             console.warn(
               'Failed to fetch TDEE config from Firestore, using cache',
               networkError,
             )
             const saved = await AsyncStorage.getItem(TDEE_CONFIG_CACHE_KEY)
+            if (session.current !== owner) return null
             if (saved) {
               const parsed = JSON.parse(saved) as TDEEConfig
               setTdeeConfig(parsed)
@@ -2183,12 +2177,15 @@ export const useData = (): DataHook => {
           }
         } else {
           let saved = await AsyncStorage.getItem(GUEST_TDEE_CONFIG_KEY)
+          if (session.current !== owner) return null
           if (!saved) {
             // One-time move of guest configs saved before the guest key was
             // split from the signed-in cache.
             saved = await AsyncStorage.getItem(TDEE_CONFIG_CACHE_KEY)
+            if (session.current !== owner) return null
             if (saved) {
               await AsyncStorage.setItem(GUEST_TDEE_CONFIG_KEY, saved)
+              if (session.current !== owner) return null
               await AsyncStorage.removeItem(TDEE_CONFIG_CACHE_KEY)
             }
           }
@@ -2200,6 +2197,7 @@ export const useData = (): DataHook => {
         }
         return null
       } catch (e) {
+        if (session.current !== owner) return null
         console.error('Failed to load TDEE config', e)
         return null
       }
@@ -2245,11 +2243,13 @@ export const useData = (): DataHook => {
 
   const fetchJournalEntries = useCallback(
     async (user: FirebaseUser | null): Promise<JournalEntry[]> => {
+      const owner = session.current
       if (user) {
         try {
           const collRef = collection(db, 'users', user.uid, 'journalEntries')
           const q = query(collRef, orderBy('date', 'desc'))
           const querySnapshot = await getDocs(q)
+          if (session.current !== owner) return []
           const entries = querySnapshot.docs.map((doc) => ({
             id: doc.id,
             ...doc.data(),
@@ -2257,6 +2257,7 @@ export const useData = (): DataHook => {
           setJournalEntries(entries)
           return entries
         } catch (e) {
+          if (session.current !== owner) return []
           console.error('Failed to fetch journal entries', e)
           return []
         }
@@ -2265,6 +2266,7 @@ export const useData = (): DataHook => {
         try {
           const key = 'guestJournalEntries'
           const savedRaw = await AsyncStorage.getItem(key)
+          if (session.current !== owner) return []
           if (!savedRaw) {
             setJournalEntries([])
             return []
@@ -2284,6 +2286,7 @@ export const useData = (): DataHook => {
           setJournalEntries(guestEntries)
           return guestEntries
         } catch (e) {
+          if (session.current !== owner) return []
           console.error('Failed to fetch guest journal entries', e)
           return []
         }
@@ -2502,15 +2505,19 @@ export const useData = (): DataHook => {
     }
   }, [])
 
-  // Sign-out cleanup: drop caches and queues that belong to the signed-in
+  // Sign-out cleanup: drop in-memory queues and caches that belong to the signed-in
   // account so they can't seed the next account (or guest session) on a
   // shared device. Guest data ('guest*' keys, workoutHistory,
   // todaysCompletions-*) is device-local and survives.
   const clearUserScopedCache = useCallback(async () => {
     setSettings(defaultSettings)
     setWorkouts(getDefaultWorkouts())
-    setOfflineQueue([])
-    setPendingOps([])
+    session.current = newSession(null)
+    showQueue([])
+    setWeightLogs([])
+    setCalorieLogs([])
+    setJournalEntries([])
+    await storage.current
     setTdeeConfig(null)
     setTodaysCompletions([])
     try {
@@ -2518,8 +2525,6 @@ export const useData = (): DataHook => {
         'repCounterSettings',
         'workouts',
         TDEE_CONFIG_CACHE_KEY,
-        OFFLINE_QUEUE_KEY,
-        PENDING_OPS_KEY,
         ACTIVE_SESSION_KEY,
       ])
     } catch (e) {
@@ -2577,7 +2582,7 @@ export const useData = (): DataHook => {
       deleteJournalEntry,
       setWorkouts,
       setSettings,
-      setOfflineQueue,
+      activateAccount,
       saveActiveSession,
       loadActiveSession,
       clearActiveSession,
@@ -2632,7 +2637,7 @@ export const useData = (): DataHook => {
       deleteJournalEntry,
       setWorkouts,
       setSettings,
-      setOfflineQueue,
+      activateAccount,
       saveActiveSession,
       loadActiveSession,
       clearActiveSession,

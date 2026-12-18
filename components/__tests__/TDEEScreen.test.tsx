@@ -31,7 +31,8 @@ jest.mock('react-native-chart-kit', () => {
 })
 
 jest.mock('@react-native-picker/picker', () => {
-  const MockPicker = ({ children }: any) => children
+  const { View } = require('react-native')
+  const MockPicker = (props: any) => require('react').createElement(View, props)
   MockPicker.Item = () => null
   return {
     Picker: MockPicker,
@@ -154,6 +155,27 @@ describe('TDEEScreen', () => {
         mockUser,
       )
     })
+  })
+
+  it('converts goals and remembers original units on the first preference change', async () => {
+    const { getByTestId } = renderScreen()
+    fireEvent.press(getByTestId('preferences-expand-button'))
+    fireEvent(getByTestId('weight-unit-picker'), 'valueChange', 'lb')
+    fireEvent(getByTestId('energy-unit-picker'), 'valueChange', 'kj')
+    fireEvent.press(getByTestId('save-preferences-button'))
+    await waitFor(() =>
+      expect(mockDataHook.saveTDEEConfig).toHaveBeenCalledWith(
+        expect.objectContaining({
+          weightUnit: 'lb',
+          energyUnit: 'kj',
+          legacyWeightUnit: 'kg',
+          legacyEnergyUnit: 'cal',
+          goalWeight: expect.closeTo(154.32358, 4),
+          goalWeeklyRate: expect.closeTo(1.10231, 4),
+        }),
+        mockUser,
+      ),
+    )
   })
 
   it('loads the saved config on mount', () => {
