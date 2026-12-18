@@ -18,9 +18,16 @@ test('Firestore accepts fractional phases and mixed guest history', async ({
   const emulator = await request
     .get('http://127.0.0.1:8080/', { timeout: 2000 })
     .catch(() => null)
-  test.skip(!emulator, 'Local Firestore emulator unavailable')
+  test.skip(
+    !process.env.CI && !emulator,
+    'Local Firestore emulator unavailable',
+  )
+  expect(emulator?.ok(), 'Firestore emulator must be running').toBe(true)
   const uid = 'rules-' + Date.now()
-  const app = initializeApp({ projectId: 'test-project' }, uid)
+  const app = initializeApp(
+    { projectId: process.env.GCLOUD_PROJECT || 'gym-rep-counter' },
+    uid,
+  )
   const db = getFirestore(app)
   connectFirestoreEmulator(db, '127.0.0.1', 8080, {
     mockUserToken: { sub: uid },

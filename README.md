@@ -108,7 +108,7 @@ Start the emulator via Docker helper scripts:
 Alternatively, run tests directly using local `firebase-tools`:
 
 ```bash
-npx --yes firebase-tools emulators:exec --project gym-rep-counter "npx playwright test"
+npx --yes firebase-tools emulators:exec --config firebase.emulator.json --project gym-rep-counter "npx playwright test"
 ```
 
 ---

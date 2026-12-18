@@ -47,12 +47,12 @@ npm install
 
 ### Firebase emulator (Docker)
 
-`./scripts/run-emulator.sh {start|stop|clear}` — UI :4000, Firestore :8080, Auth :9099. **Must be run from the repo root** (it bind-mounts `$(pwd)`, which is how `firebase.json`/`firestore.rules` reach the container). `clear` wipes Firestore docs + Auth accounts without restarting.
+`./scripts/run-emulator.sh {start|stop|clear}` — UI :4000, Firestore :8080, Auth :9099. **Must be run from the repo root** (it bind-mounts `$(pwd)`, which is how `firebase.emulator.json`/`firestore.rules` reach the container). `clear` wipes Firestore docs + Auth accounts without restarting.
 
 Reproduce the CI E2E run without Docker:
 
 ```bash
-npx --yes firebase-tools emulators:exec --project gym-rep-counter "npx playwright test"
+npx --yes firebase-tools emulators:exec --config firebase.emulator.json --project gym-rep-counter "npx playwright test"
 ```
 
 ### Web build
@@ -173,12 +173,12 @@ Two Jest layers: root `__tests__/App.*.test.tsx` and colocated `__tests__/` subd
 
 The Jest environment is **iOS-only** (`jest-expo` is a single-platform preset). Every `Platform.OS === 'web'` branch — including the whole E2E auth backdoor — is unreachable from Jest; `*.web.test.ts` files work only by importing the `.web.ts` file by explicit path.
 
-E2E uses **no real OAuth and no real Firebase Auth**. `hooks/useAuth.ts` installs `window.setMockUser(user)` (and reads a `PLAYWRIGHT_MOCK_USER` localStorage key) gated on `Platform.OS === 'web' && EXPO_PUBLIC_PLAYWRIGHT === '1'`; specs drive it via `page.evaluate`, and `SettingsModal` renders a `mock-login-button` when the emulator flag is on. A mock user has no ID token, so Firestore requests are unauthenticated and E2E validates only the local-first path (on web, AsyncStorage is localStorage — specs assert on it directly).
+E2E uses **no real OAuth and no real Firebase Auth**. `hooks/useAuth.ts` installs `window.setMockUser(user)` (and reads a `PLAYWRIGHT_MOCK_USER` localStorage key) gated on `Platform.OS === 'web' && EXPO_PUBLIC_PLAYWRIGHT === '1'`; specs drive it via `page.evaluate`, and `SettingsModal` renders a `mock-login-button` when the emulator flag is on. A mock user has no ID token, so Firestore requests are unauthenticated and the browser tests validate the local-first path (on web, AsyncStorage is localStorage — specs assert on it directly).
 
 Two traps that cost real time:
 
 - `EXPO_PUBLIC_*` flags are **inlined at bundle time**, and `playwright.config.ts` sets `reuseExistingServer: !CI`. A stray `npm run web` already on :8081 (e.g. from `.claude/launch.json`) gets reused, and its bundle has no `setMockUser` at all — auth tests then fail for reasons that look nothing like the cause. Kill stray dev servers first.
-- The emulator start is best-effort and `e2e/app.spec.ts` only warns when it is offline. **A green E2E run does not prove the emulator was involved.**
+- Local emulator startup is best-effort. In CI, `e2e/firestore.spec.ts` requires a running emulator and uses a mock token to verify the rules. Keep the emulator config single-database so the CLI loads `firestore.rules`.
 - **Metro's production transform cache doesn't key on `EXPO_PUBLIC_*` values.** Two `expo export`s from one checkout with different flags reuse each other's transforms: a demo export once came out byte-identical to the normal export before it, placeholder API key included. Pass `--clear` when switching flags (before the CI-identical build, say), or give the build its own cache through `TMPDIR` (Metro keeps it under `os.tmpdir()`), as `scripts/demo-web.sh` does. Dev servers are immune: in development the flags are read from `expo/virtual/env` at runtime, not inlined.
 
 ## Environment and CI
