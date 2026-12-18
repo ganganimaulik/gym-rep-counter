@@ -223,6 +223,43 @@ describe('useData Hook', () => {
     const exerciseId = 'ex1'
     const workoutId = 'w1'
 
+    it('undoes a quick set locally and retries only its deletion when offline', async () => {
+      const { result } = renderHook(() => useData())
+      ;(setDoc as jest.Mock).mockReturnValueOnce(new Promise(() => {}))
+      ;(deleteDoc as jest.Mock).mockReturnValueOnce(new Promise(() => {}))
+      let id: string | undefined
+      await act(async () => {
+        id = await result.current.addHistoryEntry(
+          { workoutId, exerciseId, exerciseName: 'Press', reps: 8, weight: 40 },
+          1,
+          0,
+          Date.now(),
+          mockUser,
+        )
+      })
+      expect(id).toBeTruthy()
+      expect(setDoc).toHaveBeenCalledWith(
+        expect.objectContaining({ id }),
+        expect.objectContaining({ id, startTime: null }),
+      )
+      await act(async () => {
+        await result.current.deleteHistoryEntry(id!, mockUser, true)
+      })
+      expect(result.current.todaysCompletions).toHaveLength(0)
+      await act(async () => {
+        await result.current.syncOfflineQueue(mockUser)
+      })
+      expect(mockBatch.set).not.toHaveBeenCalled()
+      expect(mockBatch.delete).toHaveBeenCalledTimes(1)
+      expect(doc).toHaveBeenCalledWith(
+        expect.anything(),
+        'users',
+        mockUser.uid,
+        'history',
+        id,
+      )
+    })
+
     it('should add a history entry and update todaysCompletions', async () => {
       const { result } = renderHook(() => useData())
 
@@ -1858,7 +1895,27 @@ describe('useData Hook', () => {
       expect(result.current.todaysCompletions).toHaveLength(2)
     })
 
-    it('should set empty array when user is null', async () => {
+    it('restores the guest workout across exercises from today’s local key', async () => {
+      const todayKey = 'todaysCompletions-' + getLocalDateString()
+      const items = ['ex1', 'ex2'].map((exerciseId) => ({
+        exerciseId,
+        set: 1,
+        date: { seconds: Math.floor(Date.now() / 1000), nanoseconds: 0 },
+      }))
+      ;(AsyncStorage.getItem as jest.Mock).mockImplementation(async (key) =>
+        key === todayKey ? JSON.stringify(items) : null,
+      )
+      const { result } = renderHook(() => useData())
+      await act(async () => {
+        await result.current.fetchAllTodaysCompletions(null)
+      })
+      expect(result.current.todaysCompletions.map((s) => s.exerciseId)).toEqual(
+        ['ex1', 'ex2'],
+      )
+    })
+
+    it('returns an empty array when the guest has no saved sets today', async () => {
+      ;(AsyncStorage.getItem as jest.Mock).mockResolvedValue(null)
       const { result } = renderHook(() => useData())
 
       await act(async () => {
@@ -2969,7 +3026,11 @@ describe('useData Hook', () => {
       })
       expect(AsyncStorage.setItem).toHaveBeenCalledWith(
         'activeWorkoutSession',
-        JSON.stringify({ workoutId: 'workout-123', exerciseIndex: 2 }),
+        JSON.stringify({
+          workoutId: 'workout-123',
+          exerciseIndex: 2,
+          savedDay: getLocalDateString(),
+        }),
       )
     })
 

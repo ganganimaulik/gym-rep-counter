@@ -40,6 +40,7 @@ interface SettingsModalProps {
 
 const SettingsModal: React.FC<SettingsModalProps> = ({
   visible,
+  onClose,
   settings,
   onSave,
   onGoogleButtonPress,
@@ -112,6 +113,14 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
         <StyledText className="text-2xl font-black text-white">
           SETTINGS
         </StyledText>
+        <StyledTouchableOpacity
+          accessibilityRole="button"
+          onPress={onClose}
+          className="py-3 px-2">
+          <StyledText className="font-semibold text-indigo-300">
+            Back to Today
+          </StyledText>
+        </StyledTouchableOpacity>
       </StyledView>
 
       <StyledScrollView
@@ -401,8 +410,9 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                   Stat Update Reminders
                 </StyledText>
                 <StyledText className="text-xs text-zinc-500 mt-1">
-                  Remind me every 4 hours to update my daily stats (weight,
-                  calories, journal).
+                  Remind me about weight after waking and missing stats before
+                  bed. Stat reminders stop once both are logged. Journal and
+                  supplement reminders are separate.
                 </StyledText>
               </StyledView>
               <StyledSwitch

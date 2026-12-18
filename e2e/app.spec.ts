@@ -59,21 +59,23 @@ test.describe('Gym Rep Counter E2E Tests', () => {
   })
 
   test('1. Bottom Tab Bar Navigation', async ({ page }) => {
-    // We should be on Workout tab initially (shows Select a workout)
+    await expect(page.getByTestId('today-save')).toBeVisible()
+    await page.getByTestId('tab-workout').click()
     await expect(page.getByText('Select a workout...')).toBeVisible()
 
     // Navigate to Routines
-    await page.getByText('Routines', { exact: true }).click()
+    await page.getByTestId('section-routines').click()
     await expect(page.getByText('Create Routine')).toBeVisible()
 
     // Navigate to History
-    await page.getByText('History', { exact: true }).click()
+    await page.getByTestId('tab-progress').click()
+    await page.getByTestId('section-history').click()
     await expect(
       page.getByText('No workout history yet. Complete a set to get started!'),
     ).toBeVisible()
 
     // Navigate to Analytics
-    await page.getByText('Analytics', { exact: true }).click()
+    await page.getByTestId('tab-progress').click()
     // Default sub-tab is Health & TDEE. Let's switch to Workout Trends
     await page.getByText('Workout Trends').click()
     await expect(page.getByText('Activity Streak')).toBeVisible()
@@ -83,7 +85,8 @@ test.describe('Gym Rep Counter E2E Tests', () => {
     await expect(page.getByText('JOURNAL', { exact: true })).toBeVisible()
 
     // Navigate to Settings
-    await page.getByText('Settings', { exact: true }).click()
+    await page.getByTestId('tab-today').click()
+    await page.getByTestId('open-settings').click()
     await expect(page.getByText('Timer Intervals')).toBeVisible()
   })
 
@@ -91,6 +94,7 @@ test.describe('Gym Rep Counter E2E Tests', () => {
     page,
   }) => {
     // 1. Pick a workout
+    await page.getByTestId('tab-workout').click()
     await page.getByText('Select a workout...').click()
     await page.getByText('Day 1 (Lower)').click()
 
@@ -103,8 +107,8 @@ test.describe('Gym Rep Counter E2E Tests', () => {
     await page.getByText('2', { exact: true }).first().click()
     await expect(page.getByText('Cannot Skip Sets')).toBeVisible()
 
-    // 3. Start Workout
-    await page.getByText('Start Workout').click()
+    // 3. Start Rep Timer
+    await page.getByText('Start Rep Timer').click()
 
     // Circle should now show countdown phase
     await expect(page.getByText('Tap circle to add +5 seconds')).toBeVisible()
@@ -121,16 +125,17 @@ test.describe('Gym Rep Counter E2E Tests', () => {
     await expect(page.getByText('Pause')).toBeVisible()
 
     await page.getByText('Reset').click()
-    await expect(page.getByText('Start Workout')).toBeVisible()
+    await expect(page.getByText('Start Rep Timer')).toBeVisible()
   })
 
   test('3. Workout Screen - Logging a completed set', async ({ page }) => {
     // Pick workout
+    await page.getByTestId('tab-workout').click()
     await page.getByText('Select a workout...').click()
     await page.getByText('Day 1 (Lower)').click()
 
     // Start workout
-    await page.getByText('Start Workout').click()
+    await page.getByText('Start Rep Timer').click()
 
     // Complete the set immediately
     await page.getByText('End Set').click()
@@ -156,7 +161,8 @@ test.describe('Gym Rep Counter E2E Tests', () => {
   test('4. Routines Screen - Create, Edit, and Delete Routines', async ({
     page,
   }) => {
-    await page.getByText('Routines', { exact: true }).click()
+    await page.getByTestId('tab-workout').click()
+    await page.getByTestId('section-routines').click()
 
     // Create routine
     await page
@@ -202,16 +208,18 @@ test.describe('Gym Rep Counter E2E Tests', () => {
 
   test('5. History Screen - Edit and delete entries', async ({ page }) => {
     // First, let's log a set so we have something in the history
+    await page.getByTestId('tab-workout').click()
     await page.getByText('Select a workout...').click()
     await page.getByText('Day 1 (Lower)').click()
-    await page.getByText('Start Workout').click()
+    await page.getByText('Start Rep Timer').click()
     await page.getByText('End Set').click()
     await page.locator('[data-testid="reps-input"]').fill('10')
     await page.locator('[data-testid="weight-input"]').fill('95')
     await page.getByRole('button', { name: 'Save' }).click()
 
     // Navigate to History screen
-    await page.getByText('History', { exact: true }).click()
+    await page.getByTestId('tab-progress').click()
+    await page.getByTestId('section-history').click()
 
     // Log card should be visible
     await expect(page.getByText('Leg Press')).toBeVisible()
@@ -240,7 +248,7 @@ test.describe('Gym Rep Counter E2E Tests', () => {
   test('6. Analytics Screen - Health & TDEE setup and daily stats logging', async ({
     page,
   }) => {
-    await page.getByText('Analytics', { exact: true }).click()
+    await page.getByTestId('tab-progress').click()
 
     // Switch to Health & TDEE sub-tab
     await page.getByText('Health & TDEE').click()
@@ -303,7 +311,8 @@ test.describe('Gym Rep Counter E2E Tests', () => {
   test('8. Settings Screen - Timer settings and Firebase Emulator Cloud Sync', async ({
     page,
   }) => {
-    await page.getByText('Settings', { exact: true }).click()
+    await page.getByTestId('tab-today').click()
+    await page.getByTestId('open-settings').click()
 
     // Test Interval Settings Inputs
     await page.locator('[data-testid="setting-countdown"]').fill('5')
@@ -312,7 +321,8 @@ test.describe('Gym Rep Counter E2E Tests', () => {
 
     // Verify settings updated and saved locally (by reloading page and navigating back)
     await page.reload()
-    await page.getByText('Settings', { exact: true }).click()
+    await page.getByTestId('tab-today').click()
+    await page.getByTestId('open-settings').click()
     await expect(page.locator('[data-testid="setting-countdown"]')).toHaveValue(
       '5',
     )
@@ -328,7 +338,8 @@ test.describe('Gym Rep Counter E2E Tests', () => {
   })
 
   test('9. Routines Screen - Deleting Workout Routine', async ({ page }) => {
-    await page.getByText('Routines', { exact: true }).click()
+    await page.getByTestId('tab-workout').click()
+    await page.getByTestId('section-routines').click()
 
     // Create routine
     await page
@@ -353,16 +364,17 @@ test.describe('Gym Rep Counter E2E Tests', () => {
     page,
   }) => {
     // 1. Log a set so we have records in Workout Trends
+    await page.getByTestId('tab-workout').click()
     await page.getByText('Select a workout...').click()
     await page.getByText('Day 1 (Lower)').click()
-    await page.getByText('Start Workout').click()
+    await page.getByText('Start Rep Timer').click()
     await page.getByText('End Set').click()
     await page.locator('[data-testid="reps-input"]').fill('8')
     await page.locator('[data-testid="weight-input"]').fill('110')
     await page.getByRole('button', { name: 'Save' }).click()
 
     // 2. Navigate to Analytics -> Workout Trends
-    await page.getByText('Analytics', { exact: true }).click()
+    await page.getByTestId('tab-progress').click()
     await page.getByText('Workout Trends').click()
 
     // Verify streak updated
@@ -384,7 +396,7 @@ test.describe('Gym Rep Counter E2E Tests', () => {
   test('11. Analytics Screen - Health Goal Projections, Preferences, and Weekly Averages', async ({
     page,
   }) => {
-    await page.getByText('Analytics', { exact: true }).click()
+    await page.getByTestId('tab-progress').click()
     await page.getByText('Health & TDEE').click()
 
     await page.getByText('Start Tracking').click()
@@ -465,7 +477,8 @@ test.describe('Gym Rep Counter E2E Tests', () => {
   test('13. Settings Screen - Toggles, bedtime adjustment controls, and logout', async ({
     page,
   }) => {
-    await page.getByText('Settings', { exact: true }).click()
+    await page.getByTestId('tab-today').click()
+    await page.getByTestId('open-settings').click()
 
     // Toggle Eccentric voice switch
     const eccentricSwitch = page.locator(
@@ -493,7 +506,8 @@ test.describe('Gym Rep Counter E2E Tests', () => {
 
     // Verify changes persisted after page reload
     await page.reload()
-    await page.getByText('Settings', { exact: true }).click()
+    await page.getByTestId('tab-today').click()
+    await page.getByTestId('open-settings').click()
     await expect(page.locator('[data-testid="sleep-start-text"]')).toHaveText(
       '10:00 PM',
     )

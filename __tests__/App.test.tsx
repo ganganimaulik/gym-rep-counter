@@ -196,11 +196,8 @@ describe('App Component', () => {
       expect(getByText('Workout')).toBeTruthy()
     })
 
-    // Click on history tab button
-    // The bottom nav text or testID can be clicked
-    // Let's check how tabs are rendered. The nav bar has text: Workout, History, Progress, Journal, TDEE, etc.
-    const historyTabButton = getByText('History')
-    fireEvent.press(historyTabButton)
+    fireEvent.press(getByText('Progress'))
+    fireEvent.press(getByText('History'))
 
     await waitFor(() => {
       // History tab shows "HISTORY" header
@@ -208,7 +205,7 @@ describe('App Component', () => {
     })
 
     // Switch to analytics/progress
-    const progressTabButton = getByText('Analytics')
+    const progressTabButton = getByText('Overview')
     fireEvent.press(progressTabButton)
 
     await waitFor(() => {

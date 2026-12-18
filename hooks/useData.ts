@@ -101,7 +101,7 @@ type PendingOp =
       id: string
       data: Record<string, unknown>
     }
-  | { kind: 'delete'; coll: LogCollection; id: string }
+  | { kind: 'delete'; coll: LogCollection | 'history'; id: string }
   | { kind: 'userDoc'; field: UserDocField; data: unknown }
 
 const OFFLINE_QUEUE_KEY = 'offlineQueue'
@@ -191,6 +191,13 @@ export interface Exercise {
   // Omit rather than store undefined — the workouts array is written to
   // Firestore as-is, and Firestore rejects undefined values.
   weightUnit?: WeightUnit
+  // Progression belongs to the routine slot, like sets and reps.
+  progression?: {
+    disabled?: boolean
+    minReps?: number
+    kgStep?: number
+    plateStep?: number
+  }
   // Selectable variants (e.g. ["Standing", "Sitting"]); omit when none.
   variants?: string[]
   // Timing overrides. Each falls back to the Settings field of the same name
@@ -257,7 +264,7 @@ export interface DataHook {
     startTime: number,
     endTime: number, // When set ended (rest timer started) - used for date field
     user: FirebaseUser | null,
-  ) => Promise<void>
+  ) => Promise<string | undefined>
   updateHistoryEntry: (
     entryId: string,
     updates: HistoryEntryUpdates,
@@ -266,6 +273,7 @@ export interface DataHook {
   deleteHistoryEntry: (
     entryId: string,
     user: FirebaseUser | null,
+    quickUndo?: boolean,
   ) => Promise<void>
   fetchHistory: (
     user: FirebaseUser | null,
@@ -297,6 +305,7 @@ export interface DataHook {
   fetchFullHistory: (
     user: FirebaseUser | null,
     daysBack?: number,
+    propagateErrors?: boolean,
   ) => Promise<WorkoutSet[]>
   fetchRecentExerciseSets: (
     user: FirebaseUser | null,
@@ -342,6 +351,7 @@ export interface DataHook {
     date: Date,
     user: FirebaseUser | null,
     supplements?: SupplementLog[],
+    propagateErrors?: boolean,
   ) => Promise<void>
   updateJournalEntry: (
     id: string,
@@ -358,6 +368,7 @@ export interface DataHook {
   loadActiveSession: () => Promise<{
     workoutId: string
     exerciseIndex: number
+    savedDay?: string
   } | null>
   clearActiveSession: () => Promise<void>
   clearUserScopedCache: () => Promise<void>
@@ -583,7 +594,7 @@ export const useData = (): DataHook => {
         try {
           const docRef = doc(db, 'users', user.uid, op.coll, op.id)
           if (op.kind === 'set') {
-            await setDoc(docRef, stripUndefined(op.data))
+            await setDoc(docRef, stripUndefined({ ...op.data, id: op.id }))
           } else {
             await deleteDoc(docRef)
           }
@@ -659,12 +670,29 @@ export const useData = (): DataHook => {
     [syncUserDocField],
   )
 
+  const loadGuestCompletions = useCallback(async (exerciseId?: string) => {
+    try {
+      const raw = await AsyncStorage.getItem(
+        `todaysCompletions-${getLocalDateString()}`,
+      )
+      const entries: SerializedWorkoutSetData[] = raw ? JSON.parse(raw) : []
+      setTodaysCompletions(
+        entries
+          .filter((item) => !exerciseId || item.exerciseId === exerciseId)
+          .map((item) => ({
+            ...item,
+            date: new Timestamp(item.date.seconds, item.date.nanoseconds),
+          })),
+      )
+    } catch (e) {
+      console.error("Failed to fetch guest's today's completions", e)
+      setTodaysCompletions([])
+    }
+  }, [])
+
   const fetchAllTodaysCompletions = useCallback(
     async (user: FirebaseUser | null) => {
-      if (!user) {
-        setTodaysCompletions([])
-        return
-      }
+      if (!user) return loadGuestCompletions()
 
       const today = new Date()
       today.setHours(0, 0, 0, 0)
@@ -694,7 +722,7 @@ export const useData = (): DataHook => {
         )
       }
     },
-    [getQueuedTodaysCompletions],
+    [getQueuedTodaysCompletions, loadGuestCompletions],
   )
 
   const loadWorkouts = useCallback(async (): Promise<Workout[]> => {
@@ -771,7 +799,7 @@ export const useData = (): DataHook => {
         // syncOfflineQueue retries the write at the same doc id (idempotent).
         void (async () => {
           try {
-            await setDoc(docRef, newEntryBase)
+            await setDoc(docRef, newEntry)
             removeFromOfflineQueue([docRef.id])
           } catch (e) {
             console.error(
@@ -780,6 +808,7 @@ export const useData = (): DataHook => {
             )
           }
         })()
+        return newEntry.id
       } else {
         // Guest user
         try {
@@ -811,6 +840,7 @@ export const useData = (): DataHook => {
 
           setTodaysCompletions((prev) => [...prev, newEntry])
           setHistoryVersion((v) => v + 1)
+          return newEntry.id
         } catch (e) {
           console.error('Failed to save guest history entry', e)
         }
@@ -894,7 +924,7 @@ export const useData = (): DataHook => {
   )
 
   const deleteHistoryEntry = useCallback(
-    async (entryId: string, user: FirebaseUser | null) => {
+    async (entryId: string, user: FirebaseUser | null, quickUndo = false) => {
       // Keep today's completions in sync so a set deleted from the history
       // screen is no longer marked as completed on the workout screen.
       const syncTodaysCompletions = () =>
@@ -905,13 +935,19 @@ export const useData = (): DataHook => {
       if (user) {
         // Drop any queued copy so a later flush doesn't resurrect the entry.
         removeFromOfflineQueue([entryId])
-        try {
-          const docRef = doc(db, 'users', user.uid, 'history', entryId)
-          await deleteDoc(docRef)
-          syncTodaysCompletions()
-        } catch (e) {
-          console.error('Failed to delete history entry', e)
+        if (quickUndo) {
+          // Undo can arrive before the original write is acknowledged.
+          syncLogDoc(user, { kind: 'delete', coll: 'history', id: entryId })
+        } else {
+          try {
+            await deleteDoc(doc(db, 'users', user.uid, 'history', entryId))
+          } catch (e) {
+            console.error('Failed to delete history entry', e)
+            return
+          }
         }
+        syncTodaysCompletions()
+        setHistoryVersion((v) => v + 1)
       } else {
         // Guest user
         try {
@@ -944,12 +980,14 @@ export const useData = (): DataHook => {
           }
 
           syncTodaysCompletions()
+          setHistoryVersion((v) => v + 1)
         } catch (e) {
+          if (quickUndo) throw e
           console.error('Failed to delete guest history entry', e)
         }
       }
     },
-    [removeFromOfflineQueue],
+    [removeFromOfflineQueue, syncLogDoc],
   )
 
   const fetchHistory = useCallback(
@@ -1057,31 +1095,10 @@ export const useData = (): DataHook => {
           )
         }
       } else {
-        // Guest user
-        try {
-          const todayKey = `todaysCompletions-${getLocalDateString()}`
-          const savedCompletionsRaw = await AsyncStorage.getItem(todayKey)
-          if (savedCompletionsRaw) {
-            const allCompletions = JSON.parse(savedCompletionsRaw).map(
-              (item: SerializedWorkoutSetData) => ({
-                ...item,
-                date: new Timestamp(item.date.seconds, item.date.nanoseconds),
-              }),
-            )
-            const exerciseCompletions = allCompletions.filter(
-              (c: WorkoutSet) => c.exerciseId === exerciseId,
-            )
-            setTodaysCompletions(exerciseCompletions)
-          } else {
-            setTodaysCompletions([])
-          }
-        } catch (e) {
-          console.error("Failed to fetch guest's today's completions", e)
-          setTodaysCompletions([])
-        }
+        await loadGuestCompletions(exerciseId)
       }
     },
-    [getQueuedTodaysCompletions],
+    [getQueuedTodaysCompletions, loadGuestCompletions],
   )
 
   const isSetCompleted = useCallback(
@@ -1257,11 +1274,10 @@ export const useData = (): DataHook => {
         const migratedEntries: WorkoutSet[] = []
 
         guestHistory.forEach((entry) => {
-          // eslint-disable-next-line @typescript-eslint/no-unused-vars
-          const { id, ...dataToUpload } = entry
-          const docRef = doc(historyCollectionRef) // Create a new doc with a new ID
-          batch.set(docRef, dataToUpload)
-          migratedEntries.push({ ...entry, id: docRef.id })
+          const docRef = doc(historyCollectionRef)
+          const migrated = { ...entry, id: docRef.id }
+          batch.set(docRef, migrated)
+          migratedEntries.push(migrated)
         })
 
         await batch.commit()
@@ -1306,10 +1322,8 @@ export const useData = (): DataHook => {
         const migrated: WeightLog[] = []
 
         guestLogs.forEach((entry) => {
-          // eslint-disable-next-line @typescript-eslint/no-unused-vars
-          const { id, ...dataToUpload } = entry
           const docRef = doc(collRef) // Create a new doc with a new ID
-          batch.set(docRef, dataToUpload)
+          batch.set(docRef, { ...entry, id: docRef.id })
           migrated.push({ ...entry, id: docRef.id })
         })
 
@@ -1351,10 +1365,8 @@ export const useData = (): DataHook => {
         const migrated: CalorieLog[] = []
 
         guestLogs.forEach((entry) => {
-          // eslint-disable-next-line @typescript-eslint/no-unused-vars
-          const { id, ...dataToUpload } = entry
           const docRef = doc(collRef) // Create a new doc with a new ID
-          batch.set(docRef, dataToUpload)
+          batch.set(docRef, { ...entry, id: docRef.id })
           migrated.push({ ...entry, id: docRef.id })
         })
 
@@ -1450,11 +1462,9 @@ export const useData = (): DataHook => {
       // History entries flush at their pre-assigned doc ids, so this stays
       // idempotent with a direct write that is still hanging for the same set.
       entriesToSync.forEach((entry) => {
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        const { id, ...dataToUpload } = entry
         batch.set(
           doc(historyCollectionRef, entry.id),
-          stripUndefined(reviveTimestamps(dataToUpload)),
+          stripUndefined(reviveTimestamps({ ...entry })),
         )
       })
 
@@ -1465,7 +1475,7 @@ export const useData = (): DataHook => {
         if (op.kind === 'set') {
           batch.set(
             doc(db, 'users', user.uid, op.coll, op.id),
-            stripUndefined(reviveTimestamps(op.data)),
+            stripUndefined(reviveTimestamps({ ...op.data, id: op.id })),
           )
         } else if (op.kind === 'delete') {
           batch.delete(doc(db, 'users', user.uid, op.coll, op.id))
@@ -1585,6 +1595,7 @@ export const useData = (): DataHook => {
     async (
       user: FirebaseUser | null,
       daysBack: number = 90,
+      propagateErrors = false,
     ): Promise<WorkoutSet[]> => {
       const cutoffDate = new Date()
       cutoffDate.setDate(cutoffDate.getDate() - daysBack)
@@ -1610,6 +1621,7 @@ export const useData = (): DataHook => {
             ...doc.data(),
           })) as WorkoutSet[]
         } catch (e) {
+          if (propagateErrors) throw e
           console.error('Failed to fetch full history', e)
           return []
         }
@@ -1633,6 +1645,7 @@ export const useData = (): DataHook => {
 
           return allHistory
         } catch (e) {
+          if (propagateErrors) throw e
           console.error('Failed to fetch guest full history', e)
           return []
         }
@@ -1809,6 +1822,7 @@ export const useData = (): DataHook => {
           setWeightLogs(stateLogs)
         } catch (e) {
           console.error('Failed to add guest weight log', e)
+          throw e
         }
       }
     },
@@ -1865,6 +1879,7 @@ export const useData = (): DataHook => {
           }
         } catch (e) {
           console.error('Failed to update guest weight log', e)
+          throw e
         }
       }
     },
@@ -2008,6 +2023,7 @@ export const useData = (): DataHook => {
           setCalorieLogs(stateLogs)
         } catch (e) {
           console.error('Failed to add guest calorie log', e)
+          throw e
         }
       }
     },
@@ -2064,6 +2080,7 @@ export const useData = (): DataHook => {
           }
         } catch (e) {
           console.error('Failed to update guest calorie log', e)
+          throw e
         }
       }
     },
@@ -2260,6 +2277,7 @@ export const useData = (): DataHook => {
       date: Date,
       user: FirebaseUser | null,
       supplements?: SupplementLog[],
+      propagateErrors = false,
     ) => {
       const newEntryBase = {
         note,
@@ -2310,6 +2328,7 @@ export const useData = (): DataHook => {
 
           setJournalEntries(stateEntries)
         } catch (e) {
+          if (propagateErrors) throw e
           console.error('Failed to add guest journal entry', e)
         }
       }
@@ -2418,7 +2437,11 @@ export const useData = (): DataHook => {
       try {
         await AsyncStorage.setItem(
           ACTIVE_SESSION_KEY,
-          JSON.stringify({ workoutId, exerciseIndex }),
+          JSON.stringify({
+            workoutId,
+            exerciseIndex,
+            savedDay: getLocalDateString(),
+          }),
         )
       } catch (e) {
         console.error('Failed to save active session', e)
@@ -2430,6 +2453,7 @@ export const useData = (): DataHook => {
   const loadActiveSession = useCallback(async (): Promise<{
     workoutId: string
     exerciseIndex: number
+    savedDay?: string
   } | null> => {
     try {
       const raw = await AsyncStorage.getItem(ACTIVE_SESSION_KEY)

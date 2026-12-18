@@ -4,6 +4,7 @@ test.describe('Workout Screen Tests', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('http://localhost:8081')
     await page.waitForTimeout(3000)
+    await page.getByTestId('tab-workout').click()
   })
 
   test('should render workout selector', async ({ page }) => {
@@ -37,7 +38,7 @@ test.describe('Workout Screen Tests', () => {
     await page.click('text=Day 1 (Lower)')
 
     // Start workout
-    await page.click('text=Start Workout')
+    await page.click('text=Start Rep Timer')
 
     // End Set 1 immediately
     await page.click('text=End Set')
@@ -85,7 +86,7 @@ test.describe('Workout Screen Tests', () => {
     await page.click('text=Day 1 (Lower)')
 
     // --- Set 1 ---
-    await page.click('text=Start Workout')
+    await page.click('text=Start Rep Timer')
     await page.click('text=End Set')
     await page.locator('[data-testid="reps-input"]').fill('10')
     await page.locator('[data-testid="weight-input"]').fill('80')
@@ -138,7 +139,7 @@ test.describe('Workout Screen Tests', () => {
     await page.click('text=Select a workout...')
     await page.click('text=Day 1 (Lower)')
 
-    await page.click('text=Start Workout')
+    await page.click('text=Start Rep Timer')
     await page.click('text=End Set')
 
     // Rest starts as soon as the set ends, behind the "Set Complete" modal.

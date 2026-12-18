@@ -1,0 +1,78 @@
+import { test, expect } from '@playwright/test'
+
+test.use({ viewport: { width: 390, height: 844 } })
+
+test('saves partial stats and updates one entry per day across Today and Analytics', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const weight = page.getByTestId('today-weight')
+  const calories = page.getByTestId('today-calories')
+  const save = page.getByTestId('today-save')
+  await weight.fill('70,5')
+  await save.click()
+  await expect(page.getByTestId('today-count')).toHaveText('1 of 2 saved')
+  await page.reload()
+  await expect(weight).toHaveValue('70.5')
+  await calories.fill('2150')
+  await save.click()
+  await expect(save).toContainText('Check-in complete')
+  await expect(page.getByText('1 of 7 complete')).toBeVisible()
+  await weight.fill('71')
+  await save.click()
+  await expect(save).toContainText('Check-in complete')
+  await page.getByText('Last 7 days').click()
+  await page.getByText('Start Tracking').click()
+  await page.getByText('Log Weight / Calories', { exact: true }).click()
+  await page.getByTestId('health-calories-input').fill('2275')
+  await page.getByTestId('save-health-button').click()
+  await page.getByTestId('tab-today').click()
+  await expect(weight).toHaveValue('71')
+  await expect(calories).toHaveValue('2275')
+  const counts = await page.evaluate(() =>
+    ['guestWeightLogs', 'guestCalorieLogs'].map(
+      (k) => JSON.parse(localStorage.getItem(k)!).length,
+    ),
+  )
+  expect(counts).toEqual([1, 1])
+  await page.getByTestId('today-workout').click()
+  await expect(page.getByText('Select a workout...')).toBeVisible()
+})
+
+test('rejects invalid numbers and resets the check-in at local midnight', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date(2026, 6, 1, 23, 59, 35) })
+  await page.goto('/')
+  const weight = page.getByTestId('today-weight')
+  const calories = page.getByTestId('today-calories')
+  const save = page.getByTestId('today-save')
+  await weight.fill('-2')
+  await calories.fill('2000.5')
+  await expect(save).toBeDisabled()
+  await weight.fill('72')
+  await expect(save).toBeDisabled()
+  await calories.fill('2000')
+  await save.click()
+  await expect(save).toContainText('Check-in complete')
+  await page.clock.fastForward(30000)
+  await expect(weight).toHaveValue('')
+  await expect(calories).toHaveValue('')
+  await expect(page.getByTestId('today-count')).toHaveText('0 of 2 saved')
+  await expect(page.getByText('1 of 7 complete')).toBeVisible()
+})
+
+test('returns to an active workout on reload and shows its progress on Today', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.getByTestId('today-workout').click()
+  await page.getByText('Select a workout...').click()
+  await page.getByText('Day 1 (Lower)').click()
+  await page.getByTestId('quick-log').click()
+  await expect(page.getByTestId('undo-quick')).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('Set 2 of 4')).toBeVisible()
+  await page.getByTestId('tab-today').click()
+  await expect(page.getByTestId('today-workout')).toContainText('1 set logged')
+})

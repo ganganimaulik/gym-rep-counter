@@ -21,23 +21,17 @@ import {
   AppState,
   AppStateStatus,
   Linking,
+  Platform,
 } from 'react-native'
 import { styled } from 'nativewind'
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake'
-import {
-  Settings as SettingsIcon,
-  History,
-  BarChart3,
-  Dumbbell,
-  ClipboardList,
-  Book,
-} from 'lucide-react-native'
+import { BarChart3, Dumbbell, CalendarDays, Book } from 'lucide-react-native'
 import {
   enableBackgroundExecution,
   disableBackgroundExecution,
 } from './utils/backgroundTimer'
 import { evaluateSetDeletion } from './utils/setDeletion'
-import { setupReminders, cancelAllReminders } from './utils/notifications'
+import { setupReminders, listenForStatReminders } from './utils/notifications'
 import { buildSupplementReminderSignature } from './utils/supplementSchedule'
 import {
   loadSetPreferences,
@@ -62,9 +56,12 @@ import { useAudio } from './hooks/useAudio'
 import { useWorkoutTimer } from './hooks/useWorkoutTimer'
 
 // Components
+import { WorkoutSummary, WeeklyReport } from './components/FitnessReports'
+import TodayScreen from './components/TodayScreen'
 import SettingsModal from './components/SettingsModal'
 import WorkoutManagementModal from './components/WorkoutManagementModal'
 import WorkoutSelector from './components/layout/WorkoutSelector'
+import QuickLog, { type QuickSet } from './components/layout/QuickLog'
 import MainDisplay from './components/layout/MainDisplay'
 import Controls from './components/layout/Controls'
 import RepJumper from './components/layout/RepJumper'
@@ -91,11 +88,47 @@ interface CompletedSetData {
   endTime: number // Unix timestamp when set ended (rest timer starts)
 }
 
+const tabs = [
+  { screen: 'today', label: 'Today', Icon: CalendarDays },
+  { screen: 'workout', label: 'Workout', Icon: Dumbbell },
+  { screen: 'progress', label: 'Progress', Icon: BarChart3 },
+  { screen: 'journal', label: 'Journal', Icon: Book },
+] as const
+
+type Tab = (typeof tabs)[number]['screen']
+type Screen = Tab | 'settings' | 'routines' | 'history' | 'weekly'
+
+const parentTab: Record<Screen, Tab> = {
+  today: 'today',
+  settings: 'today',
+  workout: 'workout',
+  routines: 'workout',
+  progress: 'progress',
+  history: 'progress',
+  weekly: 'progress',
+  journal: 'journal',
+}
+const workoutSections = [
+  { screen: 'workout', label: 'Workout' },
+  { screen: 'routines', label: 'Routines' },
+] as const
+const progressSections = [
+  { screen: 'progress', label: 'Overview' },
+  { screen: 'history', label: 'History' },
+  { screen: 'weekly', label: 'Reports' },
+] as const
+
 const App: React.FC = () => {
   // UI State
-  const [currentTab, setCurrentTab] = useState<
-    'workout' | 'routines' | 'history' | 'analytics' | 'settings' | 'journal'
-  >('workout')
+  const [selectedTab, setCurrentTab] = useState<Screen>()
+  const currentTab = selectedTab ?? 'today'
+  const activeTab = parentTab[currentTab]
+  const sections =
+    activeTab === 'workout'
+      ? workoutSections
+      : activeTab === 'progress'
+        ? progressSections
+        : null
   const [addSetModalVisible, setAddSetModalVisible] = useState<boolean>(false)
   const [completedSetData, setCompletedSetData] =
     useState<CompletedSetData | null>(null)
@@ -118,7 +151,7 @@ const App: React.FC = () => {
 
   // Recent sets for the active exercise, newest first — the source for the
   // "Last Time" panel and the last-set line on the Live Activity. Refetched
-  // when the exercise changes; previous sessions can't change mid-workout.
+  // when the exercise or date changes, and after visiting History.
   const [recentExerciseSets, setRecentExerciseSets] = useState<WorkoutSet[]>([])
 
   // Custom Hooks
@@ -157,6 +190,7 @@ const App: React.FC = () => {
 
   const onAuthSuccess = useCallback(
     async (firebaseUser: FirebaseUser | null) => {
+      setWorkoutsLoaded(false)
       if (firebaseUser) {
         const localSettings = await loadSettings()
         const localWorkouts = await loadWorkouts()
@@ -221,13 +255,16 @@ const App: React.FC = () => {
   const userRef = useRef(user)
   userRef.current = user
 
+  const viewingHistory = currentTab === 'history'
   useEffect(() => {
+    if (viewingHistory) return
     if (!activeExerciseId) {
       // Guarded: clearing an already-empty list must not allocate a new array,
       // or this effect re-renders on every run.
       setRecentExerciseSets((prev) => (prev.length === 0 ? prev : []))
       return
     }
+    setRecentExerciseSets([])
     let cancelled = false
     fetchRecentExerciseSets(userRef.current, activeExerciseId)
       .then((sets) => {
@@ -239,7 +276,13 @@ const App: React.FC = () => {
     return () => {
       cancelled = true
     }
-  }, [activeExerciseId, user?.uid, fetchRecentExerciseSets])
+  }, [
+    activeExerciseId,
+    user?.uid,
+    fetchRecentExerciseSets,
+    todayKey,
+    viewingHistory,
+  ])
 
   const lastSession = useMemo(
     () => selectLastSession(recentExerciseSets, todayKey),
@@ -326,6 +369,7 @@ const App: React.FC = () => {
     isExerciseComplete,
     setStatusText,
     resetExerciseCompleteFlag,
+    restAfterQuickSet,
     continueToNextPhase,
     addCountdownTime,
     endSet,
@@ -360,6 +404,31 @@ const App: React.FC = () => {
     return () => subscription.remove()
   }, [])
 
+  useEffect(() => {
+    if (Platform.OS === 'web') return
+    return listenForStatReminders(() => setCurrentTab('today'))
+  }, [])
+
+  // Health logs roll over at local midnight. The journal uses Quiet End.
+  const [, refreshClock] = useState(0)
+  const journalDayRolloverHour = settings.statRemindersSleepEnd ?? 7
+  const clockHour = new Date().getHours()
+  useEffect(() => {
+    const now = new Date()
+    const next = new Date(now)
+    next.setHours(
+      clockHour < journalDayRolloverHour ? journalDayRolloverHour : 24,
+      0,
+      0,
+      0,
+    )
+    const timeout = setTimeout(
+      () => refreshClock((n) => n + 1),
+      Math.max(1, next.getTime() - now.getTime() + 50),
+    )
+    return () => clearTimeout(timeout)
+  }, [todayKey, clockHour, journalDayRolloverHour])
+
   const appState = useRef<AppStateStatus>(AppState.currentState)
 
   useEffect(() => {
@@ -368,6 +437,7 @@ const App: React.FC = () => {
         appState.current.match(/inactive|background/) &&
         nextAppState === 'active'
       ) {
+        refreshClock((n) => n + 1)
         if (user) {
           fetchAllTodaysCompletions(user)
         }
@@ -383,12 +453,6 @@ const App: React.FC = () => {
     }
   }, [user, fetchAllTodaysCompletions])
 
-  // The journal's day boundary is the user's configured wake-up hour ("Quiet
-  // End"). It is deliberately an explicit setting rather than anything derived:
-  // a day boundary decides which date a journal entry belongs to, so it must
-  // never move on its own.
-  const journalDayRolloverHour = settings.statRemindersSleepEnd ?? 7
-
   // Logging a supplement usually edits the day's existing journal entry, so
   // journalEntries.length alone cannot tell the reminder effect that the
   // "Missing: ..." list is now out of date. Track the content instead.
@@ -399,47 +463,29 @@ const App: React.FC = () => {
         new Date(),
         journalDayRolloverHour,
       ),
-    [journalEntries, journalDayRolloverHour],
+    [journalEntries, journalDayRolloverHour, todayKey, clockHour],
   )
 
   useEffect(() => {
-    const triggerReminders = async () => {
-      if (settings.statRemindersEnabled ?? true) {
-        try {
-          await setupReminders(
-            settings,
-            weightLogs,
-            calorieLogs,
-            journalEntries,
-            todaysCompletions,
-          )
-        } catch (e) {
-          console.error('Failed to setup reminders', e)
-        }
-      } else {
-        try {
-          await cancelAllReminders()
-        } catch (e) {
-          console.error('Failed to cancel reminders', e)
-        }
-      }
-    }
-    triggerReminders()
+    if (!workoutsLoaded || Platform.OS === 'web') return
+    // The scheduler gates daily stats separately from bedtime reminders.
+    setupReminders(settings, weightLogs, calorieLogs, journalEntries)
   }, [
     settings.statRemindersEnabled,
     settings.statRemindersSleepStart,
     settings.statRemindersSleepEnd,
     settings.supplementSuggestions,
-    weightLogs.length,
-    calorieLogs.length,
+    workoutsLoaded,
+    todayKey,
+    weightLogs,
+    calorieLogs,
     journalEntries.length,
     supplementReminderSignature,
-    todaysCompletions.length,
   ])
 
   useEffect(() => {
     fetchAllTodaysCompletions(user)
-  }, [user, fetchAllTodaysCompletions])
+  }, [user, fetchAllTodaysCompletions, todayKey])
 
   useEffect(() => {
     if (isConnected && user) {
@@ -497,12 +543,28 @@ const App: React.FC = () => {
     }
   }, [activeExercise, setDataSettings])
 
+  // Derive completion from saved sets, including on-the-fly changes.
+  // Undo or adding another set immediately restores the logging controls.
+  const workoutDone =
+    !!currentWorkout?.exercises.length &&
+    currentWorkout.exercises.every(isExerciseDone) &&
+    !isRunning &&
+    !addSetModalVisible
+  const [reportOrigin, setReportOrigin] = useState<
+    'today' | 'workout' | 'progress' | 'history'
+  >('today')
+  const workoutScroll = useRef<ScrollView>(null)
+  useEffect(() => {
+    if (workoutDone && currentTab === 'workout')
+      workoutScroll.current?.scrollTo?.({ y: 0, animated: false })
+  }, [workoutDone, currentTab])
+
   // Persist active workout session to AsyncStorage whenever it changes
   useEffect(() => {
-    if (currentWorkout) {
+    if (currentWorkout && !workoutDone) {
       saveActiveSession(currentWorkout.id, currentExerciseIndex)
     }
-  }, [currentWorkout, currentExerciseIndex, saveActiveSession])
+  }, [currentWorkout, currentExerciseIndex, saveActiveSession, workoutDone])
 
   // Load the remembered per-exercise set preferences once on mount.
   useEffect(() => {
@@ -588,7 +650,11 @@ const App: React.FC = () => {
 
     const restore = async () => {
       const session = await loadActiveSession()
-      if (!session) return
+      if (
+        !session ||
+        (session.savedDay && session.savedDay !== getLocalDateString())
+      )
+        return
 
       const workout = workouts.find((w: Workout) => w.id === session.workoutId)
       if (!workout) {
@@ -596,6 +662,7 @@ const App: React.FC = () => {
         return
       }
 
+      setCurrentTab((tab) => tab ?? 'workout')
       // Reorder exercises like selectWorkout does, then apply the saved index
       const { ordered, completed } = orderExercisesByCompletion(
         workout.exercises,
@@ -863,6 +930,155 @@ const App: React.FC = () => {
     ],
   )
 
+  const [lastQuickId, setLastQuickId] = useState<string>()
+  const [savingQuick, setSavingQuick] = useState(false)
+  const quickLock = useRef(false)
+  // A write can outlive the selection or a timer start. Track the exercise
+  // by id because logging a set can itself reorder the workout.
+  const quickContext = useRef(0)
+  React.useLayoutEffect(() => {
+    return () => {
+      quickContext.current++
+    }
+  }, [
+    user?.uid,
+    todayKey,
+    currentWorkout?.id,
+    activeExerciseId,
+    activeExercise?.sets,
+    isRunning,
+    addSetModalVisible,
+  ])
+  const lastTap = useRef(0)
+  const undoEntry = todaysCompletions.find(
+    (s) => s.id === lastQuickId && s.workoutId === currentWorkout?.id,
+  )
+  const canQuickLog =
+    activeExercise &&
+    !isRunning &&
+    !addSetModalVisible &&
+    startingSet <= activeExercise.sets
+  const finalSet =
+    !!activeExercise &&
+    startingSet === activeExercise.sets &&
+    !!currentWorkout?.exercises.every(
+      (e) => e.id === activeExercise.id || isExerciseDone(e),
+    )
+
+  const logQuickSet = async ({
+    reps,
+    weight,
+    weightUnit,
+    variant,
+  }: QuickSet) => {
+    const now = Date.now()
+    if (
+      !currentWorkout ||
+      !activeExercise ||
+      !canQuickLog ||
+      quickLock.current ||
+      now - lastTap.current < 600 ||
+      isSetCompleted(activeExercise.id, startingSet)
+    )
+      return
+    quickLock.current = true
+    const context = quickContext.current
+    lastTap.current = now
+    setSavingQuick(true)
+    try {
+      // Manual sets have a known finish time but no measured duration.
+      const id = await addHistoryEntry(
+        {
+          workoutId: currentWorkout.id,
+          exerciseId: activeExercise.id,
+          exerciseName: activeExercise.name,
+          reps,
+          weight,
+          weightUnit,
+          ...(variant ? { variant } : {}),
+        },
+        startingSet,
+        0,
+        now,
+        user,
+      )
+      if (!id) throw new Error('Missing saved set')
+      if (context !== quickContext.current) return
+      setLastQuickId(id)
+      recordSetPreference(activeExercise.id, {
+        reps,
+        weightUnit,
+        variant: variant ?? null,
+      }).then(setSetPreferences)
+      if (finalSet) stopWorkout()
+      else restAfterQuickSet(startingSet)
+      if (startingSet === activeExercise.sets) completeActiveExercise()
+    } catch {
+      Toast.show({
+        type: 'error',
+        text1: 'Could not log set',
+        text2: 'Check your history before trying again.',
+      })
+    } finally {
+      quickLock.current = false
+      setSavingQuick(false)
+    }
+  }
+
+  // A timed set enters rest before the details modal is saved. Once every
+  // set is recorded there is no next set to rest for.
+  useEffect(() => {
+    if (workoutDone && isResting && !savingQuick && !isExerciseComplete) {
+      stopWorkout()
+      completeActiveExercise()
+    }
+  }, [
+    workoutDone,
+    isResting,
+    savingQuick,
+    isExerciseComplete,
+    stopWorkout,
+    completeActiveExercise,
+  ])
+
+  const undoQuickSet = async () => {
+    if (!undoEntry || !currentWorkout || quickLock.current || isRunning) return
+    quickLock.current = true
+    const context = quickContext.current
+    setSavingQuick(true)
+    try {
+      stopWorkout()
+      await dataHook.deleteHistoryEntry(undoEntry.id, user, true)
+      setLastQuickId(undefined)
+      if (context !== quickContext.current) return
+      const index = currentWorkout.exercises.findIndex(
+        (e) => e.id === undoEntry.exerciseId,
+      )
+      if (index >= 0) {
+        setCurrentExerciseIndex(index)
+        // Finishing cleared storage even if undo leaves the index unchanged.
+        await saveActiveSession(currentWorkout.id, index)
+      }
+      lastTap.current = 0
+    } catch {
+      Toast.show({
+        type: 'error',
+        text1: 'Could not undo set',
+        text2: 'Please try again.',
+      })
+    } finally {
+      quickLock.current = false
+      setSavingQuick(false)
+    }
+  }
+
+  useEffect(() => {
+    if (isRunning) setLastQuickId(undefined)
+  }, [isRunning])
+  useEffect(() => {
+    setLastQuickId(undefined)
+  }, [user?.uid, currentWorkout?.id])
+
   const wrappedStartWorkout = useCallback(() => {
     if (activeExercise && isSetCompleted(activeExercise.id, startingSet)) {
       Toast.show({
@@ -910,12 +1126,99 @@ const App: React.FC = () => {
       <StatusBar barStyle="light-content" />
 
       <StyledView className="flex-1">
+        {sections && (
+          <StyledView className="w-full max-w-md mx-auto px-4 pt-3">
+            <StyledView className="flex-row rounded-xl bg-zinc-900 p-1">
+              {sections.map(({ screen, label }) => {
+                const selected = currentTab === screen
+                return (
+                  <StyledTouchableOpacity
+                    key={screen}
+                    testID={`section-${screen}`}
+                    accessibilityRole="tab"
+                    aria-selected={selected}
+                    onPress={() => {
+                      if (
+                        screen === 'weekly' &&
+                        (currentTab === 'progress' || currentTab === 'history')
+                      )
+                        setReportOrigin(currentTab)
+                      setCurrentTab(screen)
+                    }}
+                    className={`flex-1 items-center justify-center rounded-lg min-h-[44px] ${selected ? 'bg-zinc-800' : ''}`}>
+                    <StyledText
+                      className={`font-semibold text-sm ${selected ? 'text-indigo-300' : 'text-zinc-400'}`}>
+                      {label}
+                    </StyledText>
+                  </StyledTouchableOpacity>
+                )
+              })}
+            </StyledView>
+          </StyledView>
+        )}
+        {currentTab === 'today' && (
+          <TodayScreen
+            key={JSON.stringify([user?.uid, todayKey])}
+            today={todayKey}
+            data={dataHook}
+            user={user}
+            workout={currentWorkout}
+            ready={workoutsLoaded}
+            open={(tab) => {
+              setReportOrigin('today')
+              setCurrentTab(tab)
+            }}
+          />
+        )}
+        {currentTab === 'weekly' && (
+          <WeeklyReport
+            key={JSON.stringify([todayKey, user?.uid])}
+            data={dataHook}
+            today={todayKey}
+            user={user}
+            back={() => setCurrentTab(reportOrigin)}
+          />
+        )}
         {currentTab === 'workout' && (
           <StyledScrollView
+            ref={workoutScroll}
             className="flex-1 p-4"
             contentContainerStyle={{ paddingBottom: 40 }}
             keyboardShouldPersistTaps="handled">
             <StyledView className="w-full max-w-md mx-auto space-y-3">
+              {undoEntry && !isRunning && (
+                <StyledView className="flex-row items-center px-3 rounded-xl bg-emerald-950">
+                  <StyledText
+                    className="flex-1 text-emerald-200 font-semibold"
+                    numberOfLines={1}>
+                    {undoEntry.exerciseName} · Set {undoEntry.set} ·{' '}
+                    {formatSetSummary(undoEntry)}
+                  </StyledText>
+                  <StyledTouchableOpacity
+                    testID="undo-quick"
+                    disabled={savingQuick}
+                    accessibilityRole="button"
+                    onPress={undoQuickSet}
+                    className="p-3">
+                    <StyledText className="font-bold text-emerald-300">
+                      Undo
+                    </StyledText>
+                  </StyledTouchableOpacity>
+                </StyledView>
+              )}
+              {workoutDone && currentWorkout && (
+                <WorkoutSummary
+                  key={JSON.stringify([user?.uid, todayKey, currentWorkout.id])}
+                  workout={currentWorkout}
+                  today={todayKey}
+                  data={dataHook}
+                  user={user}
+                  openWeekly={() => {
+                    setReportOrigin('workout')
+                    setCurrentTab('weekly')
+                  }}
+                />
+              )}
               <WorkoutSelector
                 workouts={workouts}
                 currentWorkout={currentWorkout}
@@ -934,37 +1237,65 @@ const App: React.FC = () => {
                 arePreviousSetsCompleted={arePreviousSetsCompleted}
               />
 
-              <LastSessionPanel
-                session={lastSession}
-                currentSet={startingSet}
-                todayKey={todayKey}
-              />
+              {!workoutDone && (
+                <LastSessionPanel
+                  session={lastSession}
+                  currentSet={startingSet}
+                  todayKey={todayKey}
+                />
+              )}
+              {!workoutDone && (!canQuickLog || isResting) && (
+                <MainDisplay
+                  compact={!!canQuickLog}
+                  statusText={statusText}
+                  currentRep={currentRep}
+                  currentSet={currentSet}
+                  phase={phase}
+                  addCountdownTime={addCountdownTime}
+                />
+              )}
+              {canQuickLog && activeExercise && (
+                <QuickLog
+                  key={JSON.stringify([
+                    user?.uid,
+                    activeExercise.id,
+                    todayKey,
+                    startingSet,
+                  ])}
+                  exercise={activeExercise}
+                  set={startingSet}
+                  today={todayKey}
+                  completions={todaysCompletions}
+                  recent={recentExerciseSets}
+                  preference={setPreferences[activeExercise.id]}
+                  busy={savingQuick}
+                  final={finalSet}
+                  onLog={logQuickSet}
+                />
+              )}
 
-              <MainDisplay
-                statusText={statusText}
-                currentRep={currentRep}
-                currentSet={currentSet}
-                phase={phase}
-                addCountdownTime={addCountdownTime}
-              />
+              {(!activeExercise || isRunning || isResting || canQuickLog) && (
+                <Controls
+                  isRunning={isRunning}
+                  isResting={isResting}
+                  quickRest={!!undoEntry}
+                  isRestComplete={isRestComplete}
+                  isPaused={isPaused}
+                  startWorkout={wrappedStartWorkout}
+                  runNextSet={wrappedRunNextSet}
+                  stopWorkout={stopWorkout}
+                  pauseWorkout={pauseWorkout}
+                  endSet={endSet}
+                />
+              )}
 
-              <Controls
-                isRunning={isRunning}
-                isResting={isResting}
-                isRestComplete={isRestComplete}
-                isPaused={isPaused}
-                startWorkout={wrappedStartWorkout}
-                runNextSet={wrappedRunNextSet}
-                stopWorkout={stopWorkout}
-                pauseWorkout={pauseWorkout}
-                endSet={endSet}
-              />
-
-              <RepJumper
-                maxReps={settings.maxReps}
-                currentRep={currentRep}
-                jumpToRep={jumpToRep}
-              />
+              {(!activeExercise || isRunning || canQuickLog) && (
+                <RepJumper
+                  maxReps={settings.maxReps}
+                  currentRep={currentRep}
+                  jumpToRep={jumpToRep}
+                />
+              )}
             </StyledView>
           </StyledScrollView>
         )}
@@ -996,10 +1327,10 @@ const App: React.FC = () => {
         <StyledView
           style={{
             flex: 1,
-            display: currentTab === 'analytics' ? 'flex' : 'none',
+            display: currentTab === 'progress' ? 'flex' : 'none',
           }}>
           <ProgressScreen
-            visible={currentTab === 'analytics'}
+            visible={currentTab === 'progress'}
             onClose={() => setCurrentTab('workout')}
             user={user}
             dataHook={dataHook}
@@ -1022,7 +1353,7 @@ const App: React.FC = () => {
         {currentTab === 'settings' && (
           <SettingsModal
             visible={true}
-            onClose={() => setCurrentTab('workout')}
+            onClose={() => setCurrentTab('today')}
             settings={settings}
             onSave={handleSaveSettings}
             onGoogleButtonPress={onGoogleButtonPress}
@@ -1033,88 +1364,35 @@ const App: React.FC = () => {
         )}
       </StyledView>
 
-      {/* Modern Bottom Tab Bar */}
-      <StyledView className="flex-row border-t border-zinc-900 bg-zinc-950 py-2 justify-around items-center">
-        <StyledTouchableOpacity
-          testID="tab-workout"
-          onPress={() => setCurrentTab('workout')}
-          className="items-center py-1 flex-1">
-          <Dumbbell
-            color={currentTab === 'workout' ? '#3b82f6' : '#71717a'}
-            size={22}
-          />
-          <StyledText
-            className={`text-[10px] mt-1 font-semibold ${currentTab === 'workout' ? 'text-blue-500' : 'text-zinc-500'}`}>
-            Workout
-          </StyledText>
-        </StyledTouchableOpacity>
-        <StyledTouchableOpacity
-          testID="tab-routines"
-          onPress={() => setCurrentTab('routines')}
-          className="items-center py-1 flex-1">
-          <ClipboardList
-            color={currentTab === 'routines' ? '#8b5cf6' : '#71717a'}
-            size={22}
-          />
-          <StyledText
-            className={`text-[10px] mt-1 font-semibold ${currentTab === 'routines' ? 'text-purple-500' : 'text-zinc-500'}`}>
-            Routines
-          </StyledText>
-        </StyledTouchableOpacity>
-        <StyledTouchableOpacity
-          testID="tab-history"
-          onPress={() => setCurrentTab('history')}
-          className="items-center py-1 flex-1">
-          <History
-            color={currentTab === 'history' ? '#fb923c' : '#71717a'}
-            size={22}
-          />
-          <StyledText
-            className={`text-[10px] mt-1 font-semibold ${currentTab === 'history' ? 'text-orange-400' : 'text-zinc-500'}`}>
-            History
-          </StyledText>
-        </StyledTouchableOpacity>
-        <StyledTouchableOpacity
-          testID="tab-analytics"
-          onPress={() => setCurrentTab('analytics')}
-          className="items-center py-1 flex-1">
-          <BarChart3
-            color={currentTab === 'analytics' ? '#10b981' : '#71717a'}
-            size={22}
-          />
-          <StyledText
-            className={`text-[10px] mt-1 font-semibold ${currentTab === 'analytics' ? 'text-green-500' : 'text-zinc-500'}`}>
-            Analytics
-          </StyledText>
-        </StyledTouchableOpacity>
-        <StyledTouchableOpacity
-          testID="tab-journal"
-          onPress={() => setCurrentTab('journal')}
-          className="items-center py-1 flex-1">
-          <Book
-            color={currentTab === 'journal' ? '#0ea5e9' : '#71717a'}
-            size={22}
-          />
-          <StyledText
-            // eslint-disable-next-line react-native/no-color-literals
-            style={{ color: currentTab === 'journal' ? '#0ea5e9' : '#71717a' }}
-            className="text-[10px] mt-1 font-semibold">
-            Journal
-          </StyledText>
-        </StyledTouchableOpacity>
-        <StyledTouchableOpacity
-          testID="tab-settings"
-          onPress={() => setCurrentTab('settings')}
-          className="items-center py-1 flex-1">
-          <SettingsIcon
-            color={currentTab === 'settings' ? '#f43f5e' : '#71717a'}
-            size={22}
-          />
-          <StyledText
-            className={`text-[10px] mt-1 font-semibold ${currentTab === 'settings' ? 'text-rose-500' : 'text-zinc-500'}`}>
-            Settings
-          </StyledText>
-        </StyledTouchableOpacity>
+      <StyledView
+        testID="bottom-navigation"
+        className="flex-row border-t border-zinc-800 bg-zinc-950 py-2">
+        {tabs.map(({ screen, label, Icon }) => {
+          const selected = activeTab === screen
+          const color = selected ? '#a5b4fc' : '#a1a1aa'
+          const backgroundColor = selected ? '#252548' : 'transparent'
+          return (
+            <StyledTouchableOpacity
+              key={screen}
+              testID={`tab-${screen}`}
+              accessibilityRole="tab"
+              accessibilityLabel={label}
+              aria-selected={selected}
+              onPress={() => setCurrentTab(screen)}
+              className="items-center flex-1">
+              <StyledView
+                className="items-center justify-center w-14 h-8 rounded-full"
+                style={{ backgroundColor }}>
+                <Icon color={color} size={24} />
+              </StyledView>
+              <StyledText
+                style={{ color }}
+                className="mt-1 text-xs font-semibold">
+                {label}
+              </StyledText>
+            </StyledTouchableOpacity>
+          )
+        })}
       </StyledView>
 
       <AddSetDetailsModal

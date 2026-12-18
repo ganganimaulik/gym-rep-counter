@@ -4,7 +4,8 @@ test.describe('Routines Flow', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('http://localhost:8081')
     await page.waitForTimeout(2000)
-    await page.click('div[data-testid="tab-routines"]')
+    await page.getByTestId('tab-workout').click()
+    await page.getByTestId('section-routines').click()
   })
 
   test('should render and create routine structure', async ({ page }) => {

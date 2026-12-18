@@ -9,6 +9,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  Switch,
 } from 'react-native'
 import { styled } from 'nativewind'
 import { X, Trash2, Plus, GripVertical, Timer } from 'lucide-react-native'
@@ -18,6 +19,7 @@ import DraggableFlatList, {
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { randomUUID } from 'expo-crypto'
 import { Workout, Exercise, Settings } from '../hooks/useData'
+import { defaultMinReps } from '../utils/progression'
 import type { WeightUnit } from '../declarations'
 import {
   TIMING_FIELDS,
@@ -243,6 +245,10 @@ const WorkoutManagementModal: React.FC<WorkoutManagementModalProps> = ({
   const [editSets, setEditSets] = useState('')
   const [editReps, setEditReps] = useState('')
   const [editWeightUnit, setEditWeightUnit] = useState<WeightUnit>('kg')
+  const [progressionEnabled, setProgressionEnabled] = useState(true)
+  const [minReps, setMinReps] = useState('')
+  const [kgStep, setKgStep] = useState('')
+  const [plateStep, setPlateStep] = useState('')
   const [editVariants, setEditVariants] = useState('')
   // Kept as strings until save: parsing on every keystroke would fight the
   // decimal point on the rep-tempo fields.
@@ -255,6 +261,10 @@ const WorkoutManagementModal: React.FC<WorkoutManagementModalProps> = ({
     setEditName(exercise.name)
     setEditSets(exercise.sets.toString())
     setEditReps(exercise.reps.toString())
+    setProgressionEnabled(!exercise.progression?.disabled)
+    setMinReps(exercise.progression?.minReps?.toString() ?? '')
+    setKgStep(exercise.progression?.kgStep?.toString() ?? '')
+    setPlateStep(exercise.progression?.plateStep?.toString() ?? '')
     setEditWeightUnit(exercise.weightUnit ?? 'kg')
     setEditVariants((exercise.variants ?? []).join(', '))
     setEditTiming(timingDraftsFrom(exercise))
@@ -270,7 +280,22 @@ const WorkoutManagementModal: React.FC<WorkoutManagementModalProps> = ({
     setEditTiming(emptyTimingDrafts())
   }
 
+  const target = parseInt(editReps, 10) || editExercise.exercise?.reps || 1
+  const stepValue = (raw: string) => Number(raw.replace(',', '.'))
+  const validStep = (raw: string) =>
+    !raw ||
+    (/^\d*([.,]\d{1,3})?$/.test(raw) &&
+      Number.isFinite(stepValue(raw)) &&
+      stepValue(raw) > 0)
+  const progressionError =
+    minReps &&
+    (!/^\d+$/.test(minReps) || Number(minReps) < 1 || Number(minReps) > target)
+      ? 'Starting reps must be between 1 and your rep target.'
+      : !validStep(kgStep) || !validStep(plateStep)
+        ? 'Use positive increments with up to three decimal places.'
+        : ''
   const saveEditExercise = () => {
+    if (progressionError) return
     if (!editExercise.exercise || !editName.trim()) return
 
     const variants = editVariants
@@ -291,6 +316,14 @@ const WorkoutManagementModal: React.FC<WorkoutManagementModalProps> = ({
               reps: parseInt(editReps, 10) || ex.reps,
               weightUnit: editWeightUnit,
             }
+            const progression: NonNullable<Exercise['progression']> = {}
+            if (!progressionEnabled) progression.disabled = true
+            if (minReps) progression.minReps = Number(minReps)
+            if (kgStep) progression.kgStep = stepValue(kgStep)
+            if (plateStep) progression.plateStep = stepValue(plateStep)
+            if (Object.keys(progression).length)
+              updated.progression = progression
+            else delete updated.progression
             // Workouts are synced to Firestore as-is, which rejects
             // undefined values — drop the key entirely when empty.
             if (variants.length > 0) {
@@ -551,6 +584,73 @@ const WorkoutManagementModal: React.FC<WorkoutManagementModalProps> = ({
                     ))}
                   </StyledView>
 
+                  <StyledView className="border-t border-zinc-800 pt-3 mb-4 gap-2">
+                    <StyledView className="flex-row items-center justify-between">
+                      <StyledText className="text-zinc-300 text-sm font-bold">
+                        Progressive overload
+                      </StyledText>
+                      <Switch
+                        testID="progression-enabled"
+                        accessibilityLabel="Progressive overload"
+                        value={progressionEnabled}
+                        onValueChange={setProgressionEnabled}
+                      />
+                    </StyledView>
+                    <StyledText className="text-zinc-400 text-xs leading-snug">
+                      Quick Log suggests more weight after two sessions at the
+                      rep target on every set. Starting reps apply after a
+                      weight increase. Increments also set the + and − buttons.
+                    </StyledText>
+                    <StyledView className="flex-row gap-2">
+                      {[
+                        {
+                          label: 'Start reps',
+                          id: 'min',
+                          value: minReps,
+                          change: setMinReps,
+                          hint: String(defaultMinReps(target)),
+                        },
+                        {
+                          label: 'kg step',
+                          id: 'kg',
+                          value: kgStep,
+                          change: setKgStep,
+                          hint: '2.5',
+                        },
+                        {
+                          label: 'Plate step',
+                          id: 'plates',
+                          value: plateStep,
+                          change: setPlateStep,
+                          hint: '1',
+                        },
+                      ].map((field) => (
+                        <StyledView key={field.id} className="flex-1 min-w-0">
+                          <StyledText className="text-zinc-400 text-xs mb-1.5 font-bold">
+                            {field.label}
+                          </StyledText>
+                          <StyledTextInput
+                            testID={'progression-' + field.id}
+                            accessibilityLabel={field.label}
+                            keyboardType={
+                              field.id === 'min' ? 'number-pad' : 'decimal-pad'
+                            }
+                            placeholder={field.hint}
+                            placeholderTextColor="#71717a"
+                            value={field.value}
+                            onChangeText={field.change}
+                            className="w-full bg-zinc-950 border border-zinc-800 text-white p-3 rounded-xl text-center font-bold text-sm"
+                          />
+                        </StyledView>
+                      ))}
+                    </StyledView>
+                    {!!progressionError && (
+                      <StyledText className="text-amber-400 text-xs">
+                        {progressionError}
+                      </StyledText>
+                    )}
+                  </StyledView>
+
                   {sharedRoutines.length > 0 && (
                     <StyledView className="bg-indigo-950/40 border border-indigo-900/40 rounded-xl p-2.5 mb-4">
                       <StyledText
@@ -624,9 +724,11 @@ const WorkoutManagementModal: React.FC<WorkoutManagementModalProps> = ({
                       </StyledText>
                     </StyledTouchableOpacity>
                     <StyledTouchableOpacity
+                      accessibilityRole="button"
+                      disabled={!!progressionError}
                       onPress={saveEditExercise}
                       activeOpacity={0.7}
-                      className="flex-1 bg-indigo-600 py-3 rounded-xl items-center shadow-lg shadow-indigo-600/15">
+                      className={`flex-1 py-3 rounded-xl items-center ${progressionError ? 'bg-zinc-700' : 'bg-indigo-600'}`}>
                       <StyledText className="text-white font-bold text-sm">
                         Save
                       </StyledText>

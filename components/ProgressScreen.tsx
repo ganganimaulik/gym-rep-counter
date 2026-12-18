@@ -252,7 +252,15 @@ const ProgressScreen: React.FC<ProgressScreenProps> = ({
       }
     }
 
-    await Promise.all(promises)
+    try {
+      await Promise.all(promises)
+    } catch {
+      Alert.alert(
+        'Could not save daily stats',
+        'Check your entries and try again.',
+      )
+      return
+    }
 
     setHealthModalVisible(false)
     setEditingWeightLog(null)
@@ -358,7 +366,7 @@ const ProgressScreen: React.FC<ProgressScreenProps> = ({
       {/* Header */}
       <StyledView className="flex-row justify-between items-center pb-3 border-b border-zinc-900 mb-4">
         <StyledText className="text-2xl font-black text-white">
-          ANALYTICS
+          PROGRESS
         </StyledText>
       </StyledView>
 
@@ -663,7 +671,7 @@ const ProgressScreen: React.FC<ProgressScreenProps> = ({
               </StyledText>
 
               <StyledText className="text-zinc-400 text-xs font-bold mb-1.5 uppercase tracking-wide">
-                Weight (kg)
+                Weight ({dataHook.tdeeConfig?.weightUnit ?? 'kg'})
               </StyledText>
               <StyledTextInput
                 testID="health-weight-input"
@@ -680,7 +688,9 @@ const ProgressScreen: React.FC<ProgressScreenProps> = ({
               />
 
               <StyledText className="text-zinc-400 text-xs font-bold mb-1.5 uppercase tracking-wide">
-                Calories (kcal)
+                {dataHook.tdeeConfig?.energyUnit === 'kj'
+                  ? 'Energy (kJ)'
+                  : 'Calories (kcal)'}
               </StyledText>
               <StyledTextInput
                 testID="health-calories-input"

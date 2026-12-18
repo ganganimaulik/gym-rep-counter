@@ -23,7 +23,8 @@ test.describe('Authenticated User State', () => {
     page,
   }) => {
     // Navigate to settings
-    await page.click('div[data-testid="tab-settings"]')
+    await page.getByTestId('tab-today').click()
+    await page.getByTestId('open-settings').click()
     await page.waitForTimeout(1000)
 
     // Should see the user name

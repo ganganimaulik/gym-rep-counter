@@ -15,6 +15,7 @@ const StyledAnimatedTextInput = styled(AnimatedTextInput)
 const StyledTouchableOpacity = styled(TouchableOpacity)
 
 interface MainDisplayProps {
+  compact?: boolean
   statusText: SharedValue<string>
   currentRep: SharedValue<number>
   currentSet: SharedValue<number>
@@ -65,6 +66,7 @@ const getPhaseColor = (currentPhase: string) => {
 }
 
 const MainDisplay: React.FC<MainDisplayProps> = ({
+  compact,
   statusText,
   currentRep,
   currentSet,
@@ -101,6 +103,16 @@ const MainDisplay: React.FC<MainDisplayProps> = ({
     if (phase === 'Get Ready') {
       addCountdownTime()
     }
+  }
+
+  if (compact) {
+    return (
+      <StyledText
+        testID="main-display-status"
+        className="text-center text-amber-400 font-bold text-xl">
+        {statusLabel}
+      </StyledText>
+    )
   }
 
   const colors = getPhaseColor(phase)

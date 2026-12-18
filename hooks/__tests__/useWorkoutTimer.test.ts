@@ -73,6 +73,34 @@ describe('useWorkoutTimer', () => {
     jest.useRealTimers()
   })
 
+  it('restarts rest after each manual set without opening timed set completion', () => {
+    const exercise = { ...activeExercise, sets: 3 }
+    const { result } = renderHook(() =>
+      useWorkoutTimer(
+        defaultSettings,
+        mockAudioHandler,
+        exercise,
+        mockOnSetComplete,
+        1,
+      ),
+    )
+    act(() => result.current.restAfterQuickSet(1))
+    expect(result.current.isResting).toBe(true)
+    expect(result.current.currentSet.value).toBe(2)
+    act(() => {
+      jest.advanceTimersByTime(6000)
+    })
+    expect(result.current.isRestComplete).toBe(true)
+    act(() => result.current.restAfterQuickSet(2))
+    expect(result.current.isRestComplete).toBe(false)
+    expect(result.current.currentSet.value).toBe(3)
+    expect(result.current.statusText.value).toBe('Rest: 5s')
+    expect(mockOnSetComplete).not.toHaveBeenCalled()
+    act(() => result.current.runNextSet())
+    expect(result.current.isRunning).toBe(true)
+    expect(result.current.currentSet.value).toBe(3)
+  })
+
   it('should initialize with the correct default state', () => {
     const { result } = renderHook(() =>
       useWorkoutTimer(

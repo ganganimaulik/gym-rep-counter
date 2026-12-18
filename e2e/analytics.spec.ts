@@ -8,7 +8,7 @@ test.describe('Analytics Screen', () => {
     })
     await page.goto('http://localhost:8081')
     await page.waitForTimeout(2000)
-    await page.click('div[data-testid="tab-analytics"]')
+    await page.getByTestId('tab-progress').click()
     await page.waitForTimeout(1000)
   })
 

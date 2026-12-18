@@ -39,7 +39,7 @@ export function parseLocalYMD(dateStr: string): Date {
 /**
  * Get the start of a week (Monday) for a given date
  */
-function getWeekStart(date: Date): Date {
+export function getWeekStart(date: Date): Date {
   const d = new Date(date)
   const day = d.getDay()
   // getDay returns 0 for Sunday, 1 for Monday, etc.

@@ -23,7 +23,7 @@ describe('Controls', () => {
     jest.clearAllMocks()
   })
 
-  it('renders Start Workout when not running and not resting', () => {
+  it('renders Start Rep Timer when not running and not resting', () => {
     const { getByText, queryByText } = render(
       <Controls
         isRunning={false}
@@ -38,7 +38,7 @@ describe('Controls', () => {
       />,
     )
 
-    const startBtn = getByText('Start Workout')
+    const startBtn = getByText('Start Rep Timer')
     fireEvent.press(startBtn)
     expect(mockStartWorkout).toHaveBeenCalled()
     expect(queryByText('Skip Rest')).toBeNull()
@@ -62,7 +62,7 @@ describe('Controls', () => {
     const skipBtn = getByText('Skip Rest')
     fireEvent.press(skipBtn)
     expect(mockRunNextSet).toHaveBeenCalled()
-    expect(queryByText('Start Workout')).toBeNull()
+    expect(queryByText('Start Rep Timer')).toBeNull()
   })
 
   it('renders Start Next Set when resting and rest is complete', () => {

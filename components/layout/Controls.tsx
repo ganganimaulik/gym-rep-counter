@@ -23,6 +23,7 @@ const primaryFlex = { flexGrow: 1, flexShrink: 0, flexBasis: 'auto' as const }
 const secondaryFlex = { flexGrow: 0, flexShrink: 1, flexBasis: 'auto' as const }
 
 interface ControlsProps {
+  quickRest?: boolean
   isRunning: boolean
   isResting: boolean
   isRestComplete: boolean
@@ -35,6 +36,7 @@ interface ControlsProps {
 }
 
 const Controls: React.FC<ControlsProps> = ({
+  quickRest,
   isRunning,
   isResting,
   isRestComplete,
@@ -45,6 +47,7 @@ const Controls: React.FC<ControlsProps> = ({
   pauseWorkout,
   endSet,
 }) => {
+  const timedRest = isResting && !quickRest
   return (
     <StyledView className="flex-row justify-center items-stretch gap-2 w-full py-4">
       {(() => {
@@ -55,13 +58,13 @@ const Controls: React.FC<ControlsProps> = ({
               onPress={isResting ? runNextSet : startWorkout}
               activeOpacity={0.8}
               className={`flex-row items-center justify-center py-4 px-6 rounded-2xl flex-1 ${
-                isResting
+                timedRest
                   ? isRestComplete
                     ? 'bg-emerald-600'
                     : 'bg-amber-500'
-                  : 'bg-emerald-600'
+                  : 'bg-zinc-800'
               } shadow-lg shadow-emerald-600/20`}>
-              {isResting ? (
+              {timedRest ? (
                 isRestComplete ? (
                   <>
                     <Play
@@ -97,7 +100,7 @@ const Controls: React.FC<ControlsProps> = ({
                   <StyledText
                     numberOfLines={1}
                     className="text-white text-base font-bold ml-2 tracking-wide uppercase">
-                    Start Workout
+                    Start Rep Timer
                   </StyledText>
                 </>
               )}

@@ -77,6 +77,7 @@ export interface WorkoutTimerHook {
   jumpToSet: (set: number) => void
   setStatusText: (text: string) => void
   resetExerciseCompleteFlag: () => void
+  restAfterQuickSet: (set: number) => void
   continueToNextPhase: () => void
   addCountdownTime: () => void
   endSet: () => void
@@ -590,6 +591,41 @@ export function useWorkoutTimer(
     [displayRep, displaySet],
   )
 
+  // A manual set can be logged while the preceding rest is still ticking.
+  // Reset its elapsed time and post-exercise flag before arming a fresh rest.
+  const restAfterQuickSet = useCallback(
+    (set: number) => {
+      clearTimer()
+      resetInternalState(set)
+      continueToNextPhase()
+    },
+    [clearTimer, resetInternalState, continueToNextPhase],
+  )
+
+  // Undo, history edits and late-loaded completions can change the next set
+  // without switching exercises. Keep the optional timer aligned while idle.
+  useEffect(() => {
+    if (
+      !ui.isRunning &&
+      !ui.phase &&
+      !ui.isExerciseComplete &&
+      activeExercise &&
+      startingSet <= activeExercise.sets &&
+      wState.current.set !== startingSet
+    ) {
+      resetInternalState(startingSet)
+      statusText.value = `Press Start for Set ${startingSet}`
+    }
+  }, [
+    activeExercise,
+    startingSet,
+    ui.isRunning,
+    ui.phase,
+    ui.isExerciseComplete,
+    resetInternalState,
+    statusText,
+  ])
+
   const startWorkout = useCallback(() => {
     if (ui.isRunning) return
 
@@ -890,10 +926,9 @@ export function useWorkoutTimer(
     activeExercise,
     nextExerciseName,
     lastSetSummaryFor,
-    ui.isRunning,
-    ui.isPaused,
-    ui.phase,
-    ui.isRestComplete,
+    // Consecutive manual logs can restart rest with all flags unchanged.
+    // A fresh UI state also refreshes the lock-screen set and rest anchor.
+    ui,
     settings.restSeconds,
     settings.maxSets,
   ])
@@ -945,6 +980,7 @@ export function useWorkoutTimer(
       },
       resetExerciseCompleteFlag: () => updateUI({ isExerciseComplete: false }),
       continueToNextPhase,
+      restAfterQuickSet,
       addCountdownTime,
       endSet,
     }),
@@ -961,6 +997,7 @@ export function useWorkoutTimer(
       jumpToSet,
       updateUI,
       continueToNextPhase,
+      restAfterQuickSet,
       addCountdownTime,
     ],
   )

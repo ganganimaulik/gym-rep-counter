@@ -117,6 +117,7 @@ const mockDataHookValue: any = {
   journalEntries: [],
   todaysCompletions: [],
   historyVersion: 0,
+  fetchFullHistory: jest.fn().mockResolvedValue([]),
   saveActiveSession: jest.fn(),
   // Restore an active session on mount so a workout is selected and the
   // set tracker renders without any user interaction.

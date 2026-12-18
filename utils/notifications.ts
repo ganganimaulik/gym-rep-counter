@@ -1,24 +1,44 @@
 import * as Notifications from 'expo-notifications'
-import {
-  WeightLog,
-  CalorieLog,
-  JournalEntry,
-  WorkoutSet,
-} from '../declarations'
+import { WeightLog, CalorieLog, JournalEntry } from '../declarations'
 import { Settings } from '../hooks/useData'
-import { buildBedtimeReminderBody } from './supplementSchedule'
+import { buildBedtimeReminderBody, getLocalDateKey } from './supplementSchedule'
 import { REST_END_NOTIFICATION_TYPE } from './restNotification'
 
+export const DAILY_STATS_TYPE = 'daily-stats'
 let activeRunId = 0
+
+// A save can arrive while the native scheduler is still accepting a request.
+// Cancel late results even when the newer run has already listed reminders.
+async function scheduleReminder(
+  request: Notifications.NotificationRequestInput,
+  isAborted: () => boolean,
+) {
+  const id = await Notifications.scheduleNotificationAsync(request)
+  if (isAborted()) await Notifications.cancelScheduledNotificationAsync(id)
+}
+
+export function listenForStatReminders(openToday: () => void) {
+  const handle = (response: Notifications.NotificationResponse | null) => {
+    if (
+      response?.notification.request.content.data?.type === DAILY_STATS_TYPE
+    ) {
+      openToday()
+      Notifications.clearLastNotificationResponse()
+    }
+  }
+  const listener = Notifications.addNotificationResponseReceivedListener(handle)
+  handle(Notifications.getLastNotificationResponse())
+  return () => listener.remove()
+}
 
 /**
  * Cancel all scheduled reminder notifications while preserving a pending
  * rest-end alert (scheduled by the workout timer via restNotification.ts).
- * setupReminders re-runs whenever a set is logged, which is often mid-rest —
- * a blanket cancelAll here would silently kill the rest timer alert.
+ * Stats and journal entries can be edited mid-rest.
  */
-async function cancelReminderNotifications() {
+async function cancelReminderNotifications(runId: number) {
   const scheduled = await Notifications.getAllScheduledNotificationsAsync()
+  if (runId !== activeRunId) return
   await Promise.all(
     scheduled
       .filter((n) => n.content.data?.type !== REST_END_NOTIFICATION_TYPE)
@@ -35,7 +55,6 @@ export async function setupReminders(
   weightLogs: WeightLog[],
   calorieLogs: CalorieLog[],
   journalEntries: JournalEntry[],
-  workoutHistory: WorkoutSet[],
 ) {
   const runId = ++activeRunId
   const isAborted = () => runId !== activeRunId
@@ -73,7 +92,7 @@ export async function setupReminders(
     })
 
     // 3. Cancel existing reminders (keeps any pending rest-end alert)
-    await cancelReminderNotifications()
+    await cancelReminderNotifications(runId)
     if (isAborted()) return
 
     // 4. Get the user's configured quiet window. This is always explicit:
@@ -92,74 +111,60 @@ export async function setupReminders(
       }
     }
 
-    // 5. Find the last time the user logged stats
-    let lastLogTime = 0
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const getLogTime = (dateField: any) => {
-      if (!dateField) return 0
-      return typeof dateField.toMillis === 'function'
-        ? dateField.toMillis()
-        : dateField.seconds
-          ? dateField.seconds * 1000
-          : new Date(dateField).getTime()
-    }
-
-    weightLogs.forEach((l) => {
-      lastLogTime = Math.max(lastLogTime, getLogTime(l.date))
-    })
-    calorieLogs.forEach((l) => {
-      lastLogTime = Math.max(lastLogTime, getLogTime(l.date))
-    })
-    journalEntries.forEach((l) => {
-      lastLogTime = Math.max(lastLogTime, getLogTime(l.date))
-    })
-    workoutHistory.forEach((l) => {
-      lastLogTime = Math.max(lastLogTime, getLogTime(l.date || l.startTime))
-    })
-
-    // 6. Schedule future stat reminder notifications
+    // Use fixed local clock times so opening the app or logging workouts
+    // cannot push a reminder back. Check each calendar day independently.
     if (settings.statRemindersEnabled ?? true) {
-      const now = Date.now()
-      let baseTime = now
-      if (lastLogTime > 0 && now - lastLogTime < 4 * 60 * 60 * 1000) {
-        baseTime = lastLogTime
-      }
-
-      let scheduledCount = 0
-      const targetCount = 48 // Schedule 48 notifications (approx 8-10 waking days)
-      let offsetHours = 4
-
-      while (scheduledCount < targetCount && offsetHours < 240) {
-        if (isAborted()) return
-        const candidateDate = new Date(baseTime + offsetHours * 60 * 60 * 1000)
-
-        if (!isInSleepWindow(candidateDate)) {
+      const now = new Date()
+      const weightDays = new Set(
+        weightLogs.map((l) => getLocalDateKey(l.date.toDate())),
+      )
+      const calorieDays = new Set(
+        calorieLogs.map((l) => getLocalDateKey(l.date.toDate())),
+      )
+      const wakingHours = (sleepStart - sleepEnd + 24) % 24 || 24
+      const morning = (sleepEnd + Math.min(1, wakingHours - 1)) % 24
+      const evening = (sleepStart - Math.min(2, wakingHours) + 24) % 24
+      const hours = wakingHours <= 3 ? [evening] : [morning, evening]
+      for (let day = 0; day < 10; day++) {
+        for (const hour of hours) {
+          if (isAborted()) return
+          const date = new Date(now)
+          date.setDate(now.getDate() + day)
+          date.setHours(hour, 0, 0, 0)
+          if (date <= now || isInSleepWindow(date)) continue
+          const key = getLocalDateKey(date)
+          const missing = []
+          if (!weightDays.has(key)) missing.push('weight')
+          if (hour === evening && !calorieDays.has(key))
+            missing.push('calories')
+          if (!missing.length) continue
           try {
-            await Notifications.scheduleNotificationAsync({
-              content: {
-                title: 'Update Stats 📊',
-                body: 'Keep up the great work! Take a moment to log your weight, calories, or journal entries for today.',
-                sound: true,
-                priority: Notifications.AndroidNotificationPriority.HIGH,
+            await scheduleReminder(
+              {
+                content: {
+                  title: 'Update Stats 📊',
+                  body: `Log your ${missing.join(' and ')} for today.`,
+                  data: { type: DAILY_STATS_TYPE },
+                  sound: true,
+                  priority: Notifications.AndroidNotificationPriority.HIGH,
+                },
+                trigger: {
+                  type: Notifications.SchedulableTriggerInputTypes.DATE,
+                  date,
+                },
               },
-              trigger: {
-                type: Notifications.SchedulableTriggerInputTypes.DATE,
-                date: candidateDate,
-              },
-            })
-            scheduledCount++
+              isAborted,
+            )
           } catch (err) {
             console.error('Error scheduling notification', err)
           }
         }
-
-        offsetHours += 4
       }
     }
 
     if (isAborted()) return
 
-    // 7. Schedule bedtime supplement/journal reminders
+    // Schedule bedtime supplement/journal reminders
     await scheduleBedtimeReminders(
       sleepStart,
       sleepEnd,
@@ -185,7 +190,7 @@ async function scheduleBedtimeReminders(
   sleepEndHour: number,
   supplementSuggestions: NonNullable<Settings['supplementSuggestions']>,
   journalEntries: JournalEntry[],
-  isAborted?: () => boolean,
+  isAborted: () => boolean,
 ): Promise<number> {
   // If no supplements have schedules set, we still remind about journal entries
   const reminderHour = (sleepStartHour - 4 + 24) % 24
@@ -195,7 +200,7 @@ async function scheduleBedtimeReminders(
   const daysToSchedule = 10
 
   for (let dayOffset = 0; dayOffset < daysToSchedule; dayOffset++) {
-    if (isAborted && isAborted()) {
+    if (isAborted()) {
       return scheduledCount
     }
     const targetDate = new Date(now)
@@ -234,17 +239,20 @@ async function scheduleBedtimeReminders(
     }
 
     try {
-      await Notifications.scheduleNotificationAsync({
-        content: {
-          ...content,
-          sound: true,
-          priority: Notifications.AndroidNotificationPriority.HIGH,
+      await scheduleReminder(
+        {
+          content: {
+            ...content,
+            sound: true,
+            priority: Notifications.AndroidNotificationPriority.HIGH,
+          },
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.DATE,
+            date: targetDate,
+          },
         },
-        trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.DATE,
-          date: targetDate,
-        },
-      })
+        isAborted,
+      )
       scheduledCount++
     } catch (err) {
       console.error('Error scheduling bedtime reminder', err)
@@ -255,5 +263,5 @@ async function scheduleBedtimeReminders(
 }
 
 export async function cancelAllReminders() {
-  await cancelReminderNotifications()
+  await cancelReminderNotifications(++activeRunId)
 }

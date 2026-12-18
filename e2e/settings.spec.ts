@@ -4,7 +4,8 @@ test.describe('Settings Screen', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('http://localhost:8081')
     await page.waitForTimeout(3000)
-    await page.click('div[data-testid="tab-settings"]')
+    await page.getByTestId('tab-today').click()
+    await page.getByTestId('open-settings').click()
     await page.waitForTimeout(1000)
   })
 
@@ -43,7 +44,8 @@ test.describe('Settings Screen', () => {
     // 4. Reload page and navigate back to settings
     await page.reload()
     await page.waitForTimeout(2000)
-    await page.click('div[data-testid="tab-settings"]')
+    await page.getByTestId('tab-today').click()
+    await page.getByTestId('open-settings').click()
     await page.waitForTimeout(1000)
 
     // 5. Verify all values are persisted correctly

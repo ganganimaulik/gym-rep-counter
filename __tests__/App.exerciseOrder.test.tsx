@@ -1,5 +1,5 @@
 import React from 'react'
-import { render, fireEvent, waitFor } from '@testing-library/react-native'
+import { act, render, fireEvent, waitFor } from '@testing-library/react-native'
 // react-test-renderer reports uncaught errors thrown inside effects via
 // window.dispatchEvent, which the RN test env doesn't define. Re-throw so the
 // true stack shows up instead of "window.dispatchEvent is not a function".
@@ -11,6 +11,13 @@ if (typeof (global as any).window.dispatchEvent !== 'function') {
   }
 }
 import App from '../App'
+import { setupReminders } from '../utils/notifications'
+
+jest.mock('../utils/notifications', () => ({
+  setupReminders: jest.fn().mockResolvedValue(undefined),
+  listenForStatReminders: jest.fn(),
+  cancelAllReminders: jest.fn().mockResolvedValue(undefined),
+}))
 
 // These tests cover how App orders a session's exercises: finished ones first,
 // then anything with at least one set logged, then the untouched remainder.
@@ -110,6 +117,7 @@ const mockDataHookValue: any = {
   clearUserScopedCache: jest.fn(),
   syncUserData: jest.fn(),
   addHistoryEntry: jest.fn(),
+  deleteHistoryEntry: jest.fn(),
   isSetCompleted: jest.fn(() => false),
   resetSetsFrom: jest.fn(),
   arePreviousSetsCompleted: jest.fn(() => true),
@@ -156,6 +164,7 @@ const mockWorkoutTimerValue: any = {
   startWorkout: jest.fn(),
   pauseWorkout: jest.fn(),
   stopWorkout: jest.fn(),
+  restAfterQuickSet: jest.fn(),
   jumpToRep: jest.fn(),
   jumpToSet: jest.fn(),
   isExerciseComplete: false,
@@ -222,10 +231,96 @@ describe('App — exercise ordering by completion', () => {
 
   const selectPushDay = async () => {
     const utils = render(<App />)
+    fireEvent.press(utils.getByTestId('tab-workout'))
     await waitFor(() => expect(utils.getByTestId('pick-w1')).toBeTruthy())
-    fireEvent.press(utils.getByTestId('pick-w1'))
+    await act(async () => {
+      fireEvent.press(utils.getByTestId('pick-w1'))
+    })
     return utils
   }
+
+  afterEach(() => jest.restoreAllMocks())
+
+  it('still runs the bedtime scheduler with stats disabled', async () => {
+    jest.replaceProperty(mockDataHookValue, 'settings', {
+      ...mockDataHookValue.settings,
+      statRemindersEnabled: false,
+    })
+    await selectPushDay()
+    await waitFor(() =>
+      expect(setupReminders).toHaveBeenCalledWith(
+        expect.objectContaining({ statRemindersEnabled: false }),
+        [],
+        [],
+        [],
+      ),
+    )
+  })
+
+  it('persists the same exercise again after undoing the final set', async () => {
+    jest.replaceProperty(mockDataHookValue, 'workouts', [
+      { id: 'w1', name: 'Push Day', exercises: [{ ...EXERCISES[0], sets: 1 }] },
+    ])
+    mockDataHookValue.addHistoryEntry.mockImplementationOnce(
+      async (entry: any) => {
+        mockDataHookValue.todaysCompletions = [
+          { ...entry, id: 'saved', set: 1 },
+        ]
+        return 'saved'
+      },
+    )
+    const { findByTestId } = await selectPushDay()
+    fireEvent.press(await findByTestId('quick-log'))
+    const undo = await findByTestId('undo-quick')
+    expect(mockDataHookValue.clearActiveSession).toHaveBeenCalled()
+    mockDataHookValue.saveActiveSession.mockClear()
+    fireEvent.press(undo)
+    await waitFor(() =>
+      expect(mockDataHookValue.saveActiveSession).toHaveBeenCalledWith('w1', 0),
+    )
+  })
+
+  it.each(['exercise switch', 'timer start', 'routine switch'])(
+    'ignores a delayed Quick Log continuation after a %s',
+    async (change) => {
+      if (change === 'routine switch') {
+        // Same exercise in both routines isolates the workout id check.
+        const exercises = [{ ...EXERCISES[0], sets: 1 }]
+        jest.replaceProperty(mockDataHookValue, 'workouts', [
+          { id: 'w1', name: 'Push Day', exercises },
+          { id: 'w2', name: 'Upper Body', exercises },
+        ])
+      }
+      let finish!: (id: string) => void
+      const pending = new Promise<string>((resolve) => {
+        finish = resolve
+      })
+      mockDataHookValue.addHistoryEntry.mockReturnValueOnce(pending)
+      const screen = await selectPushDay()
+      fireEvent.press(await screen.findByTestId('quick-log'))
+      expect(mockDataHookValue.addHistoryEntry).toHaveBeenCalled()
+      if (change === 'routine switch') {
+        fireEvent.press(screen.getByTestId('pick-w2'))
+        expect(mockDataHookValue.saveActiveSession).toHaveBeenLastCalledWith(
+          'w2',
+          0,
+        )
+      } else if (change === 'exercise switch') {
+        fireEvent.press(screen.getByText('Next'))
+        expect(screen.getByText('Incline Press')).toBeTruthy()
+      } else {
+        mockWorkoutTimerValue.isRunning = true
+        screen.rerender(<App />)
+      }
+      mockWorkoutTimerValue.stopWorkout.mockClear()
+      await act(async () => {
+        finish('saved')
+      })
+      expect(mockDataHookValue.clearActiveSession).not.toHaveBeenCalled()
+      expect(mockWorkoutTimerValue.restAfterQuickSet).not.toHaveBeenCalled()
+      expect(mockWorkoutTimerValue.stopWorkout).not.toHaveBeenCalled()
+    },
+  )
 
   it('resumes on a half-finished exercise, ordered behind the finished ones', async () => {
     // Shoulder Press done, Lateral Raise one set in — both were started out of

@@ -1,4 +1,9 @@
-import { setupReminders, cancelAllReminders } from '../notifications'
+import {
+  setupReminders,
+  cancelAllReminders,
+  listenForStatReminders,
+  DAILY_STATS_TYPE,
+} from '../notifications'
 
 // Mock expo-notifications
 const mockScheduleNotification = jest.fn().mockResolvedValue('notification-id')
@@ -9,8 +14,14 @@ const mockRequestPermissions = jest
   .fn()
   .mockResolvedValue({ status: 'granted' })
 const mockSetHandler = jest.fn()
+const mockResponses = jest.fn()
+const mockClearResponse = jest.fn()
 
 jest.mock('expo-notifications', () => ({
+  getLastNotificationResponse: () => null,
+  clearLastNotificationResponse: () => mockClearResponse(),
+  addNotificationResponseReceivedListener: (handler: unknown) =>
+    mockResponses(handler),
   getPermissionsAsync: () => mockGetPermissions(),
   requestPermissionsAsync: () => mockRequestPermissions(),
   setNotificationHandler: (handler: any) => mockSetHandler(handler),
@@ -37,8 +48,99 @@ describe('notifications', () => {
       ],
     }
 
+    describe('daily check-in', () => {
+      const date = new Date(2026, 5, 1, 7, 30)
+      const log = { date: { toDate: () => date } } as any
+      const stats = () =>
+        mockScheduleNotification.mock.calls
+          .map(([n]) => n)
+          .filter((n) => n.content.data?.type === DAILY_STATS_TYPE)
+      const today = () => stats().filter((n) => n.trigger.date.getDate() === 1)
+      beforeEach(() => {
+        jest.useFakeTimers()
+        jest.setSystemTime(date)
+      })
+      afterEach(() => {
+        jest.useRealTimers()
+      })
+
+      test('prompts for weight after waking and both missing stats before bed', async () => {
+        await setupReminders(baseSettings, [], [], [])
+        expect(today().map((n) => n.trigger.date.getHours())).toEqual([8, 21])
+        expect(today()[0].content.body).toContain('weight')
+        expect(today()[0].content.body).not.toContain('calories')
+        expect(today()[1].content.body).toContain('weight and calories')
+      })
+      test('keeps only the evening calorie prompt after a weigh-in', async () => {
+        await setupReminders(baseSettings, [log], [], [])
+        expect(today()).toHaveLength(1)
+        expect(today()[0].trigger.date.getHours()).toBe(21)
+        expect(today()[0].content.body).toContain('calories')
+        expect(today()[0].content.body).not.toContain('weight')
+      })
+      test('does not mention calories after intake alone is saved', async () => {
+        await setupReminders(baseSettings, [], [log], [])
+        expect(today()).toHaveLength(2)
+        today().forEach((n) => expect(n.content.body).not.toContain('calories'))
+      })
+      test('clears today after both are logged, retains journal and schedules tomorrow', async () => {
+        mockGetAllScheduled.mockResolvedValueOnce([
+          {
+            identifier: 'pending-stat',
+            content: { data: { type: DAILY_STATS_TYPE } },
+          },
+        ])
+        await setupReminders(baseSettings, [log], [log], [])
+        expect(mockCancelScheduled).toHaveBeenCalledWith('pending-stat')
+        expect(today()).toHaveLength(0)
+        expect(
+          stats().filter((n) => n.trigger.date.getDate() === 2),
+        ).toHaveLength(2)
+        expect(
+          mockScheduleNotification.mock.calls.some(
+            ([n]) =>
+              n.trigger.date.getDate() === 1 &&
+              n.content.title === 'Evening Reminder 🌙',
+          ),
+        ).toBe(true)
+      })
+      test('cancels an in-flight stale reminder when a save completes the check-in', async () => {
+        let release!: (id: string) => void
+        let started!: () => void
+        const pending = new Promise<void>((resolve) => {
+          started = resolve
+        })
+        mockScheduleNotification.mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              release = resolve
+              started()
+            }),
+        )
+        const first = setupReminders(baseSettings, [], [], [])
+        await pending
+        await setupReminders(baseSettings, [log], [log], [])
+        release('late-stat')
+        await first
+        expect(mockCancelScheduled).toHaveBeenCalledWith('late-stat')
+      })
+      test('opens Today only for a stat notification', () => {
+        const remove = jest.fn()
+        mockResponses.mockReturnValueOnce({ remove })
+        const open = jest.fn()
+        const dispose = listenForStatReminders(open)
+        const handle = mockResponses.mock.calls[0][0]
+        for (const type of ['rest-end', DAILY_STATS_TYPE])
+          handle({ notification: { request: { content: { data: { type } } } } })
+        expect(open).toHaveBeenCalledTimes(1)
+        expect(mockClearResponse).toHaveBeenCalledTimes(1)
+        dispose()
+        expect(remove).toHaveBeenCalled()
+      })
+    })
+
     test('requests notification permissions', async () => {
-      await setupReminders(baseSettings, [], [], [], [])
+      await setupReminders(baseSettings, [], [], [])
       expect(mockGetPermissions).toHaveBeenCalled()
     })
 
@@ -47,7 +149,7 @@ describe('notifications', () => {
         { identifier: 'stat-1', content: { data: {} } },
         { identifier: 'bedtime-1', content: {} },
       ])
-      await setupReminders(baseSettings, [], [], [], [])
+      await setupReminders(baseSettings, [], [], [])
       expect(mockCancelScheduled).toHaveBeenCalledWith('stat-1')
       expect(mockCancelScheduled).toHaveBeenCalledWith('bedtime-1')
     })
@@ -57,13 +159,13 @@ describe('notifications', () => {
         { identifier: 'stat-1', content: { data: {} } },
         { identifier: 'rest-1', content: { data: { type: 'rest-end' } } },
       ])
-      await setupReminders(baseSettings, [], [], [], [])
+      await setupReminders(baseSettings, [], [], [])
       expect(mockCancelScheduled).toHaveBeenCalledWith('stat-1')
       expect(mockCancelScheduled).not.toHaveBeenCalledWith('rest-1')
     })
 
     test('foreground handler suppresses rest-end alerts but shows reminders', async () => {
-      await setupReminders(baseSettings, [], [], [], [])
+      await setupReminders(baseSettings, [], [], [])
 
       const handler = mockSetHandler.mock.calls[0][0].handleNotification
 
@@ -81,7 +183,7 @@ describe('notifications', () => {
     })
 
     test('schedules stat reminders (non-sleep window hours)', async () => {
-      await setupReminders(baseSettings, [], [], [], [])
+      await setupReminders(baseSettings, [], [], [])
 
       // Should have scheduled multiple notifications
       expect(mockScheduleNotification).toHaveBeenCalled()
@@ -94,7 +196,7 @@ describe('notifications', () => {
     })
 
     test('schedules bedtime reminder notifications', async () => {
-      await setupReminders(baseSettings, [], [], [], [])
+      await setupReminders(baseSettings, [], [], [])
 
       // Should have scheduled bedtime reminders (Evening Reminder)
       const bedtimeReminders = mockScheduleNotification.mock.calls.filter(
@@ -105,7 +207,7 @@ describe('notifications', () => {
 
     test('bedtime reminder is scheduled at sleepStart - 4 hours', async () => {
       // sleepStart = 23, so reminder should be at hour 19 (7 PM)
-      await setupReminders(baseSettings, [], [], [], [])
+      await setupReminders(baseSettings, [], [], [])
 
       const bedtimeReminders = mockScheduleNotification.mock.calls.filter(
         (call: any[]) => call[0].content.title === 'Evening Reminder 🌙',
@@ -121,7 +223,7 @@ describe('notifications', () => {
       mockGetPermissions.mockResolvedValueOnce({ status: 'denied' })
       mockRequestPermissions.mockResolvedValueOnce({ status: 'denied' })
 
-      await setupReminders(baseSettings, [], [], [], [])
+      await setupReminders(baseSettings, [], [], [])
 
       expect(mockScheduleNotification).not.toHaveBeenCalled()
     })
@@ -131,7 +233,7 @@ describe('notifications', () => {
         ...baseSettings,
         statRemindersEnabled: false,
       }
-      await setupReminders(disabledSettings, [], [], [], [])
+      await setupReminders(disabledSettings, [], [], [])
 
       const statReminders = mockScheduleNotification.mock.calls.filter(
         (call: any[]) => call[0].content.title === 'Update Stats 📊',
@@ -146,7 +248,7 @@ describe('notifications', () => {
 
     test('never schedules a stat reminder inside a wrap-around quiet window', async () => {
       // baseSettings is 23:00 - 07:00, i.e. the window crosses midnight.
-      await setupReminders(baseSettings, [], [], [], [])
+      await setupReminders(baseSettings, [], [], [])
 
       const hours = statReminderHours()
       expect(hours.length).toBeGreaterThan(0)
@@ -164,7 +266,6 @@ describe('notifications', () => {
           statRemindersSleepStart: 6,
           statRemindersSleepEnd: 16,
         },
-        [],
         [],
         [],
         [],
@@ -186,7 +287,7 @@ describe('notifications', () => {
       }
 
       // No journal entries for today, so today's reminder should include Creatine
-      await setupReminders(settings, [], [], [], [])
+      await setupReminders(settings, [], [], [])
 
       // Check that at least one bedtime reminder mentions supplements
       const bedtimeReminders = mockScheduleNotification.mock.calls.filter(
@@ -213,18 +314,17 @@ describe('notifications', () => {
       )
 
       // Start first setup
-      const p1 = setupReminders(baseSettings, [], [], [], [])
+      const p1 = setupReminders(baseSettings, [], [], [])
       // Start second setup immediately
-      const p2 = setupReminders(baseSettings, [], [], [], [])
+      const p2 = setupReminders(baseSettings, [], [], [])
 
       await Promise.all([p1, p2])
 
       // Restore simple resolved value
       mockScheduleNotification.mockResolvedValue('notification-id')
 
-      // Total scheduled calls should be much less than 2 full runs (116 calls)
-      // It should be around 58-60 calls because the first run was aborted early.
-      expect(mockScheduleNotification.mock.calls.length).toBeLessThan(100)
+      // Up to two check-ins and one journal reminder per day for ten days.
+      expect(mockScheduleNotification.mock.calls.length).toBeLessThanOrEqual(30)
     })
   })
 
