@@ -98,3 +98,56 @@ test('changing preferences converts existing measurements and goals across reloa
   await expect(page.getByTestId('today-weight')).toHaveValue('176.37')
   await expect(page.getByTestId('today-calories')).toHaveValue('8368')
 })
+
+test('logs and removes individual doses on Today and reflects changes in Journal', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.getByTestId('today-supplement-add').waitFor()
+  await page.evaluate(() =>
+    localStorage.setItem(
+      'repCounterSettings',
+      JSON.stringify({
+        supplementSuggestions: [
+          {
+            name: 'Fish Oil',
+            defaultDosage: '1 capsule',
+            schedule: 'twice_daily',
+            scheduleActivatedDate: '2020-01-01',
+          },
+        ],
+      }),
+    ),
+  )
+  await page.reload()
+  const log = page.getByTestId('today-log-fish-oil')
+  await log.click()
+  await expect(log).toContainText('1/2')
+  await log.click()
+  await expect(page.getByText('All taken')).toBeVisible()
+  const remove = page.getByTestId('today-remove-fish-oil')
+  await expect(remove).toHaveCount(2)
+  await remove.last().click()
+  await expect(log).toContainText('1/2')
+  await page.getByTestId('today-supplement-add').click()
+  await page.getByTestId('today-supplement-name').fill('Creatine')
+  await page.getByTestId('today-supplement-dose').fill('5g')
+  await page.getByTestId('today-supplement-save').click()
+  const custom = page.getByTestId('today-remove-creatine')
+  await expect(custom).toBeVisible()
+  await page.reload()
+  await expect(custom).toBeVisible()
+  await page.getByTestId('tab-journal').click()
+  await expect(page.getByTestId('supplement-status-fish-oil')).toContainText(
+    '1/2',
+  )
+  await expect(page.getByText(/Creatine/).first()).toBeVisible()
+  await page.getByTestId('tab-today').click()
+  await custom.click()
+  await expect(custom).toHaveCount(0)
+  await remove.click()
+  await expect(log).toContainText('0/2')
+  await page.reload()
+  await expect(log).toContainText('0/2')
+  await expect(custom).toHaveCount(0)
+})

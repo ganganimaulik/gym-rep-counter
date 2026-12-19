@@ -32,13 +32,13 @@ import WebDatePicker from './WebDatePicker'
 
 import type { User as FirebaseUser } from 'firebase/auth'
 import type { JournalEntry, SupplementLog } from '../declarations'
+import { useSupplementLog } from '../hooks/useSupplementLog'
 import { DataHook } from '../hooks/useData'
 import {
   SupplementSuggestion,
   SupplementScheduleType,
   getSupplementsDueToday,
   getUntakenSupplements,
-  hasJournalEntryForDate,
   isSupplementDueOnDate,
   getSupplementIntakeCountOnDate,
   getRequiredIntakeCount,
@@ -116,6 +116,13 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
     useState<SupplementSuggestion | null>(null)
   const [manageModalVisible, setManageModalVisible] = useState(false)
   const [exportModalVisible, setExportModalVisible] = useState(false)
+  const {
+    now: today,
+    entries,
+    left: untakenSupplementsToday,
+    logDose,
+    updatePopularSupplements,
+  } = useSupplementLog(dataHook, user, dayRolloverHour)
   const suggestions = dataHook.settings.supplementSuggestions || []
 
   // Migrate existing scheduled supplements that don't have a scheduleActivatedDate
@@ -143,40 +150,7 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
     }
   }, [])
 
-  // Today's supplement status. "Today" is the journal day: before the
-  // configured wake-up hour the app still counts it as the previous day.
-  //
-  // App.tsx keeps this screen mounted under `display: 'none'`, so an empty
-  // dependency list would freeze "now" at app launch and the panel would keep
-  // describing a journal day that has already ended — while
-  // handleToggleSupplementToday, which reads a fresh Date, wrote to the
-  // current one. Re-reading the clock whenever the tab is shown or the entries
-  // change keeps the two in agreement.
-  const today = useMemo(() => new Date(), [visible, journalEntries])
-  const supplementsDueToday = useMemo(
-    () =>
-      getSupplementsDueToday(
-        suggestions,
-        today,
-        journalEntries,
-        dayRolloverHour,
-      ),
-    [suggestions, today, journalEntries, dayRolloverHour],
-  )
-  const untakenSupplementsToday = useMemo(
-    () =>
-      getUntakenSupplements(
-        supplementsDueToday,
-        journalEntries,
-        today,
-        dayRolloverHour,
-      ),
-    [supplementsDueToday, journalEntries, today, dayRolloverHour],
-  )
-  const hasJournalToday = useMemo(
-    () => hasJournalEntryForDate(journalEntries, today, dayRolloverHour),
-    [journalEntries, today, dayRolloverHour],
-  )
+  const hasJournalToday = entries.length > 0
 
   const sortedSuggestions = useMemo(() => {
     const isTaken = (supp: SupplementSuggestion) => {
@@ -210,68 +184,6 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
 
     return [...forgotList, ...otherList]
   }, [suggestions, dateValue, journalEntries, supplementsList, dayRolloverHour])
-
-  const handleToggleSupplementToday = useCallback(
-    async (suppName: string, defaultDosage?: string) => {
-      const todayDate = new Date()
-      const dateKey = getJournalDateKey(todayDate, dayRolloverHour)
-
-      // Find if there is an existing journal entry for the current journal day
-      const existingEntry = journalEntries.find((entry) => {
-        if (!entry.date || typeof entry.date.toDate !== 'function') return false
-        return (
-          getJournalDateKey(entry.date.toDate(), dayRolloverHour) === dateKey
-        )
-      })
-
-      const nameLower = suppName.toLowerCase()
-
-      if (existingEntry) {
-        const suppObj = suggestions.find(
-          (s) => s.name.toLowerCase() === nameLower,
-        )
-        const reqCount = getRequiredIntakeCount(suppObj?.schedule)
-        const currentCount = (existingEntry.supplements || []).filter(
-          (s) => s.name.toLowerCase() === nameLower,
-        ).length
-
-        let updatedSupplements: SupplementLog[]
-        if (currentCount >= reqCount) {
-          // Remove all instances of this supplement (toggle off)
-          updatedSupplements = (existingEntry.supplements || []).filter(
-            (s) => s.name.toLowerCase() !== nameLower,
-          )
-        } else {
-          // Add one instance (log next dose)
-          updatedSupplements = [
-            ...(existingEntry.supplements || []),
-            { name: suppName, dosage: defaultDosage || '' },
-          ]
-        }
-
-        await updateJournalEntry(
-          existingEntry.id,
-          existingEntry.note,
-          existingEntry.date.toDate(),
-          user,
-          updatedSupplements,
-        )
-      } else {
-        // Create new entry
-        await addJournalEntry('Logged supplements', todayDate, user, [
-          { name: suppName, dosage: defaultDosage || '' },
-        ])
-      }
-    },
-    [
-      journalEntries,
-      user,
-      addJournalEntry,
-      updateJournalEntry,
-      suggestions,
-      dayRolloverHour,
-    ],
-  )
 
   const handleUpdateSchedule = useCallback(
     async (
@@ -352,48 +264,6 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
     })
     return lookup
   }, [calorieLogs])
-
-  const updatePopularSupplements = useCallback(
-    async (supplementsToSync: SupplementLog[]) => {
-      if (!supplementsToSync || supplementsToSync.length === 0) return
-
-      const currentSuggestions = dataHook.settings.supplementSuggestions || []
-      const updatedSuggestions = [...currentSuggestions]
-      let hasChanges = false
-
-      supplementsToSync.forEach((supp) => {
-        const name = supp.name.trim()
-        if (!name) return
-        const dosage = supp.dosage ? supp.dosage.trim() : ''
-
-        const existingIndex = updatedSuggestions.findIndex(
-          (s) => s.name.toLowerCase() === name.toLowerCase(),
-        )
-
-        if (existingIndex === -1) {
-          updatedSuggestions.push({ name, defaultDosage: dosage })
-          hasChanges = true
-        } else if (updatedSuggestions[existingIndex].defaultDosage !== dosage) {
-          updatedSuggestions[existingIndex] = {
-            ...updatedSuggestions[existingIndex],
-            defaultDosage: dosage,
-          }
-          hasChanges = true
-        }
-      })
-
-      if (hasChanges) {
-        await dataHook.saveSettings(
-          {
-            ...dataHook.settings,
-            supplementSuggestions: updatedSuggestions,
-          },
-          user,
-        )
-      }
-    },
-    [dataHook.settings, dataHook.saveSettings, user],
-  )
 
   const handleRemoveSuggestion = (nameToRemove: string) => {
     const performDelete = async () => {
@@ -713,10 +583,10 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
                       key={supp.name}
                       testID={`supplement-status-${supp.name.replace(/\s+/g, '-').toLowerCase()}`}
                       onPress={() =>
-                        handleToggleSupplementToday(
-                          supp.name,
-                          supp.defaultDosage,
-                        )
+                        logDose({
+                          name: supp.name,
+                          dosage: supp.defaultDosage || '',
+                        })
                       }
                       activeOpacity={0.7}
                       className="px-2.5 py-1.5 rounded-xl flex-row items-center gap-1.5 border bg-amber-500/10 border-amber-500/30">

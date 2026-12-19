@@ -8,21 +8,12 @@ import {
   View,
 } from 'react-native'
 import { styled } from 'nativewind'
-import {
-  ArrowRight,
-  Check,
-  Dumbbell,
-  Pill,
-  Settings,
-} from 'lucide-react-native'
+import { ArrowRight, Check, Dumbbell, Settings } from 'lucide-react-native'
 import type { User } from 'firebase/auth'
 import type { DataHook, Workout } from '../hooks/useData'
 import { useTDEE } from '../hooks/useTDEE'
-import {
-  getLocalDateKey,
-  getSupplementsDueToday,
-  getUntakenSupplements,
-} from '../utils/supplementSchedule'
+import { getLocalDateKey } from '../utils/supplementSchedule'
+import TodaySupplements from './TodaySupplements'
 
 const Box = styled(View)
 const Label = styled(Text)
@@ -49,7 +40,7 @@ export default function TodayScreen({
   ready,
   open,
 }: Props) {
-  const { weightLogs, calorieLogs, tdeeConfig, settings, journalEntries } = data
+  const { weightLogs, calorieLogs, tdeeConfig } = data
   const tdee = useTDEE(weightLogs, calorieLogs, tdeeConfig)
   const weightUnit = tdeeConfig?.weightUnit ?? 'kg'
   const energy = tdeeConfig?.energyUnit === 'kj' ? 'kJ' : 'kcal'
@@ -72,14 +63,6 @@ export default function TodayScreen({
   const delta =
     weights.length >= 2 ? weights[weights.length - 1] - weights[0] : null
   const complete = days.filter((d) => d.weight && d.calories).length
-  const rollover = settings.statRemindersSleepEnd ?? 7
-  const due = getSupplementsDueToday(
-    settings.supplementSuggestions ?? [],
-    now,
-    journalEntries,
-    rollover,
-  )
-  const left = getUntakenSupplements(due, journalEntries, now, rollover)
   const [weightDraft, setWeight] = useState<string>()
   const [calorieDraft, setCalories] = useState<string>()
   const [saving, setSaving] = useState(false)
@@ -369,25 +352,7 @@ export default function TodayScreen({
           </Box>
           <ArrowRight color="#a5b4fc" size={20} />
         </Button>
-        {due.length > 0 && (
-          <Button
-            accessibilityRole="button"
-            onPress={() => open('journal')}
-            className="bg-zinc-900 rounded-2xl p-4 flex-row items-center gap-3">
-            <Pill size={20} color="#38bdf8" />
-            <Box className="flex-1">
-              <Label className="text-white font-bold text-base">
-                Supplements
-              </Label>
-              <Label className="text-zinc-400 text-sm">
-                {left.length
-                  ? 'Due · ' + left.map((s) => s.name).join(', ')
-                  : 'All taken'}
-              </Label>
-            </Box>
-            <ArrowRight color="#71717a" size={20} />
-          </Button>
-        )}
+        <TodaySupplements data={data} user={user} ready={ready} />
       </Box>
     </Scroll>
   )
