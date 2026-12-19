@@ -94,3 +94,46 @@ test('loads prior values and finishes a one-set routine without another rest', a
     ),
   ).toBe(1)
 })
+
+test('duplicate history still allows quick logging the first missing set', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const now = new Date()
+    const day = [
+      now.getFullYear(),
+      String(now.getMonth() + 1).padStart(2, '0'),
+      String(now.getDate()).padStart(2, '0'),
+    ].join('-')
+    localStorage.setItem(
+      'workouts',
+      JSON.stringify([
+        {
+          id: 'w',
+          name: 'Solo',
+          exercises: [{ id: 'lift', name: 'Press', sets: 4, reps: 10 }],
+        },
+      ]),
+    )
+    const rows = [1, 1, 2].map((set, i) => ({
+      id: String(i),
+      workoutId: 'w',
+      exerciseId: 'lift',
+      exerciseName: 'Press',
+      set,
+      reps: 10,
+      weight: 30,
+      date: { seconds: Math.floor(now.getTime() / 1000), nanoseconds: 0 },
+    }))
+    localStorage.setItem('todaysCompletions-' + day, JSON.stringify(rows))
+    localStorage.setItem('guestHistory', JSON.stringify(rows))
+  })
+  await page.goto('/')
+  await page.getByTestId('tab-workout').click()
+  await page.getByText('Select a workout...').click()
+  await page.getByText('Solo', { exact: true }).click()
+  await expect(page.getByText('Set 3 of 4')).toBeVisible()
+  await page.getByTestId('quick-weight').fill('30')
+  await page.getByTestId('quick-log').click()
+  await expect(page.getByText('Set 4 of 4')).toBeVisible()
+})

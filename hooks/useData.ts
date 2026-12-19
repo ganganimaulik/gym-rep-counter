@@ -787,7 +787,7 @@ export const useData = (): DataHook => {
           : await AsyncStorage.getItem('workouts')
       if (savedWorkouts) {
         const parsed = JSON.parse(savedWorkouts)
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           setWorkouts(parsed)
           return parsed
         }
@@ -1150,21 +1150,13 @@ export const useData = (): DataHook => {
 
   const getNextUncompletedSet = useCallback(
     (exerciseId: string): number => {
-      const completedSets = todaysCompletions
-        .filter((c) => c.exerciseId === exerciseId)
-        .map((c) => c.set)
-        .sort((a, b) => a - b)
-
-      if (completedSets.length === 0) return 1
-
+      const completedSets = new Set(
+        todaysCompletions
+          .filter((c) => c.exerciseId === exerciseId)
+          .map((c) => c.set),
+      )
       let nextSet = 1
-      for (const set of completedSets) {
-        if (set === nextSet) {
-          nextSet++
-        } else {
-          break
-        }
-      }
+      while (completedSets.has(nextSet)) nextSet++
       return nextSet
     },
     [todaysCompletions],
@@ -1518,11 +1510,7 @@ export const useData = (): DataHook => {
           }
           if (session.current !== owner) return
           // Sync Workouts
-          if (
-            userData.workouts &&
-            Array.isArray(userData.workouts) &&
-            userData.workouts.length > 0
-          ) {
+          if (Array.isArray(userData.workouts)) {
             setWorkouts(userData.workouts)
             await AsyncStorage.setItem(
               'workouts',

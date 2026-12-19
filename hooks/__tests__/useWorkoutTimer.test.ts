@@ -73,6 +73,53 @@ describe('useWorkoutTimer', () => {
     jest.useRealTimers()
   })
 
+  it.each([
+    ['Get Ready', 0, 'Concentric'],
+    ['Concentric', 3000, 'Eccentric'],
+    ['Eccentric', 6000, 'Concentric'],
+  ] as const)(
+    'preserves active time across two pauses in %s',
+    (phase, offset, next) => {
+      const settings = {
+        ...defaultSettings,
+        concentricSeconds: 3,
+        eccentricSeconds: 3,
+      }
+      const { result } = renderHook(() =>
+        useWorkoutTimer(
+          settings,
+          mockAudioHandler,
+          activeExercise,
+          mockOnSetComplete,
+          1,
+        ),
+      )
+      const advance = (ms: number) =>
+        act(() => {
+          jest.advanceTimersByTime(ms)
+        })
+      act(() => result.current.startWorkout())
+      advance(offset)
+      for (const activeMs of [750, 1250]) {
+        if (phase === 'Get Ready' && activeMs === 1250) {
+          advance(250)
+          expect(result.current.statusText.value).toBe('Get Ready… 2')
+          advance(1000)
+        } else {
+          advance(activeMs)
+        }
+        act(() => result.current.pauseWorkout())
+        advance(5000)
+        expect(result.current.phase).toBe(phase)
+        act(() => result.current.pauseWorkout())
+      }
+      advance(999)
+      expect(result.current.phase).toBe(phase)
+      advance(1)
+      expect(result.current.phase).toBe(next)
+    },
+  )
+
   it('restarts rest after each manual set without opening timed set completion', () => {
     const exercise = { ...activeExercise, sets: 3 }
     const { result } = renderHook(() =>

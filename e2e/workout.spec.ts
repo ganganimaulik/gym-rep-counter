@@ -155,3 +155,32 @@ test.describe('Workout Screen Tests', () => {
     expect(later).toBeLessThan(first)
   })
 })
+
+test('two pauses preserve the countdown duration', async ({ page }) => {
+  const start = new Date('2026-06-10T12:00:00Z')
+  await page.clock.install({ time: start })
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'repCounterSettings',
+      JSON.stringify({ countdownSeconds: 3, concentricSeconds: 3 }),
+    ),
+  )
+  await page.goto('/')
+  await page.getByTestId('tab-workout').click()
+  await page.getByText('Select a workout...').click()
+  await page.getByText('Day 1 (Lower)').click()
+  await page.clock.pauseAt(new Date(start.getTime() + 60000))
+  const press = (label: string) =>
+    page.getByText(label, { exact: true }).dispatchEvent('click')
+  await press('Start Rep Timer')
+  for (let i = 0; i < 2; i++) {
+    await page.clock.runFor(1000)
+    await press('Pause')
+    await page.clock.runFor(2000)
+    await press('Resume')
+  }
+  await page.clock.runFor(1010)
+  await expect(
+    page.getByText('Concentric', { exact: true }).first(),
+  ).toBeVisible()
+})

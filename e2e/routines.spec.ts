@@ -34,3 +34,30 @@ test.describe('Routines Flow', () => {
     expect(count).toBeGreaterThanOrEqual(2)
   })
 })
+
+test('deleting the last routine survives reload', async ({ page }) => {
+  await page.goto('/')
+  await page.evaluate(() =>
+    localStorage.setItem(
+      'workouts',
+      JSON.stringify([{ id: 'only', name: 'Only routine', exercises: [] }]),
+    ),
+  )
+  await page.reload()
+  const openRoutines = async () => {
+    await page.getByTestId('tab-workout').click()
+    await page.getByTestId('section-routines').click()
+    await expect(
+      page.getByText('Create Routine', { exact: true }),
+    ).toBeVisible()
+  }
+  await openRoutines()
+  await page.getByTestId('delete-workout-button').click()
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('workouts')))
+    .toBe('[]')
+  await page.reload()
+  await openRoutines()
+  await expect(page.getByTestId('delete-workout-button')).toHaveCount(0)
+  expect(await page.evaluate(() => localStorage.getItem('workouts'))).toBe('[]')
+})

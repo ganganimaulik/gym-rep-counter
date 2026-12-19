@@ -145,6 +145,9 @@ export function useWorkoutTimer(
     isPostExerciseRest: false,
   })
 
+  // Each resume starts a shorter segment. Pause subtracts only the time
+  // spent in that segment, even when the same phase is paused repeatedly.
+  const segmentDurationMs = useRef(0)
   const timeoutRef = useRef<number | null>(null)
   const audioTimeoutRef = useRef<number | null>(null)
   // Refs to break circular dependency between startConcentric and startEccentric
@@ -426,150 +429,151 @@ export function useWorkoutTimer(
     updateUI,
   ])
 
-  const startConcentric = useCallback(() => {
-    const duration =
-      wState.current.remainingTime > 0
-        ? wState.current.remainingTime
-        : settings.concentricSeconds * 1000
-    wState.current.remainingTime = 0
+  const startConcentric = useCallback(
+    (durationMs = settings.concentricSeconds * 1000) => {
+      segmentDurationMs.current = durationMs
+      wState.current.remainingTime = 0
 
-    wState.current.phase = PHASES.CONCENTRIC
-    wState.current.phaseStart = Date.now()
+      wState.current.phase = PHASES.CONCENTRIC
+      wState.current.phaseStart = Date.now()
 
-    const stopSpeechOnClear = false
-    schedule(
-      duration,
-      () => {
-        updateUI({ phase: PHASE_DISPLAY[PHASES.ECCENTRIC] })
-        startEccentricRef.current()
-      },
-      stopSpeechOnClear,
-    )
-  }, [settings, schedule, updateUI])
+      const stopSpeechOnClear = false
+      schedule(
+        durationMs,
+        () => {
+          updateUI({ phase: PHASE_DISPLAY[PHASES.ECCENTRIC] })
+          startEccentricRef.current()
+        },
+        stopSpeechOnClear,
+      )
+    },
+    [settings, schedule, updateUI],
+  )
 
-  const startEccentric = useCallback(() => {
-    const duration =
-      wState.current.remainingTime > 0
-        ? wState.current.remainingTime / 1000
-        : settings.eccentricSeconds
-    wState.current.remainingTime = 0
+  const startEccentric = useCallback(
+    (durationMs = settings.eccentricSeconds * 1000) => {
+      segmentDurationMs.current = durationMs
+      const duration = durationMs / 1000
+      wState.current.remainingTime = 0
 
-    const { eccentricCountdownEnabled } = settings
-    const maxReps = activeExercise?.reps ?? settings.maxReps
-    wState.current.phase = PHASES.ECCENTRIC
-    wState.current.phaseStart = Date.now()
-    wState.current.lastSpokenSecond = -1
+      const { eccentricCountdownEnabled } = settings
+      const maxReps = activeExercise?.reps ?? settings.maxReps
+      wState.current.phase = PHASES.ECCENTRIC
+      wState.current.phaseStart = Date.now()
+      wState.current.lastSpokenSecond = -1
 
-    const onPhaseEnd = () => {
-      if (wState.current.rep >= maxReps) {
-        runOnJS(endSet)()
-      } else {
-        wState.current.rep += 1
-        displayRep.value = wState.current.rep
-        setTimeout(() => {
-          queueSpeak(String(wState.current.rep))
-        }, 150)
-        updateUI({ phase: PHASE_DISPLAY[PHASES.CONCENTRIC] })
-        startConcentricRef.current()
-      }
-    }
-
-    schedule(duration * 1000, onPhaseEnd)
-
-    if (eccentricCountdownEnabled) {
-      const audioTick = () => {
-        const elapsed = (Date.now() - wState.current.phaseStart) / 1000
-        const remaining = duration - elapsed
-        const whole = Math.ceil(remaining)
-
-        if (
-          remaining > 0 &&
-          whole !== wState.current.lastSpokenSecond &&
-          whole <= 5
-        ) {
-          wState.current.lastSpokenSecond = whole
-          speakEccentric(String(whole))
-        }
-
-        if (remaining > 1) {
-          audioTimeoutRef.current = bgSetTimeout(audioTick, 1000)
+      const onPhaseEnd = () => {
+        if (wState.current.rep >= maxReps) {
+          runOnJS(endSet)()
+        } else {
+          wState.current.rep += 1
+          displayRep.value = wState.current.rep
+          setTimeout(() => {
+            queueSpeak(String(wState.current.rep))
+          }, 150)
+          updateUI({ phase: PHASE_DISPLAY[PHASES.CONCENTRIC] })
+          startConcentricRef.current()
         }
       }
-      audioTick()
-    }
-  }, [
-    settings,
-    speakEccentric,
-    queueSpeak,
-    schedule,
-    updateUI,
-    displayRep,
-    endSet,
-  ])
+
+      schedule(durationMs, onPhaseEnd)
+
+      if (eccentricCountdownEnabled) {
+        const audioTick = () => {
+          const elapsed = (Date.now() - wState.current.phaseStart) / 1000
+          const remaining = duration - elapsed
+          const whole = Math.ceil(remaining)
+
+          if (
+            remaining > 0 &&
+            whole !== wState.current.lastSpokenSecond &&
+            whole <= 5
+          ) {
+            wState.current.lastSpokenSecond = whole
+            speakEccentric(String(whole))
+          }
+
+          if (remaining > 1) {
+            audioTimeoutRef.current = bgSetTimeout(audioTick, 1000)
+          }
+        }
+        audioTick()
+      }
+    },
+    [
+      settings,
+      speakEccentric,
+      queueSpeak,
+      schedule,
+      updateUI,
+      displayRep,
+      endSet,
+    ],
+  )
 
   // Keep refs in sync with the latest versions
   startConcentricRef.current = startConcentric
   startEccentricRef.current = startEccentric
 
-  const startCountdown = useCallback(() => {
-    const duration =
-      wState.current.remainingTime > 0
-        ? wState.current.remainingTime / 1000
-        : settings.countdownSeconds
-    wState.current.remainingTime = 0
+  const startCountdown = useCallback(
+    (durationMs = settings.countdownSeconds * 1000) => {
+      segmentDurationMs.current = durationMs
+      wState.current.remainingTime = 0
 
-    wState.current.phase = PHASES.COUNTDOWN
-    wState.current.phaseStart = Date.now()
-    wState.current.lastSpokenSecond = -1
-    updateUI({ phase: 'Get Ready' })
+      wState.current.phase = PHASES.COUNTDOWN
+      wState.current.phaseStart = Date.now()
+      wState.current.lastSpokenSecond = -1
+      updateUI({ phase: 'Get Ready' })
 
-    if (!ui.isPaused) {
-      queueSpeak('Get ready.', { priority: true })
-    }
-
-    const tick = () => {
-      const elapsed = (Date.now() - wState.current.phaseStart) / 1000
-      const remaining = duration - elapsed
-      const whole = Math.ceil(remaining)
-
-      statusText.value = `Get Ready… ${Math.max(0, whole)}`
-
-      if (whole > 0 && whole !== wState.current.lastSpokenSecond) {
-        wState.current.lastSpokenSecond = whole
-        if (whole <= settings.countdownAnnouncementThreshold) {
-          queueSpeak(String(whole))
-        }
+      if (!ui.isPaused) {
+        queueSpeak('Get ready.', { priority: true })
       }
 
-      if (remaining <= 0) {
-        queueSpeak('Go!', { priority: true })
-        wState.current.setStartTime = Date.now() // Record when the set actually starts
-        if (!wState.current.isJumping && wState.current.rep === 0) {
-          wState.current.rep = 1
-          queueSpeak('1')
+      const tick = () => {
+        const elapsedMs = Date.now() - wState.current.phaseStart
+        const remainingMs = durationMs - elapsedMs
+        const whole = Math.ceil(remainingMs / 1000)
+
+        statusText.value = `Get Ready… ${Math.max(0, whole)}`
+
+        if (whole > 0 && whole !== wState.current.lastSpokenSecond) {
+          wState.current.lastSpokenSecond = whole
+          if (whole <= settings.countdownAnnouncementThreshold) {
+            queueSpeak(String(whole))
+          }
         }
-        displayRep.value = wState.current.rep
-        updateUI({
-          phase: PHASE_DISPLAY[PHASES.CONCENTRIC],
-        })
-        statusText.value = 'In Progress'
-        startConcentric()
-      } else {
-        const stopSpeech = false
-        schedule(1000 - (Date.now() % 1000), tick, stopSpeech)
+
+        if (remainingMs <= 0) {
+          queueSpeak('Go!', { priority: true })
+          wState.current.setStartTime = Date.now() // Record when the set actually starts
+          if (!wState.current.isJumping && wState.current.rep === 0) {
+            wState.current.rep = 1
+            queueSpeak('1')
+          }
+          displayRep.value = wState.current.rep
+          updateUI({
+            phase: PHASE_DISPLAY[PHASES.CONCENTRIC],
+          })
+          statusText.value = 'In Progress'
+          startConcentric()
+        } else {
+          // After a partial second, speak the next number at its boundary.
+          schedule(remainingMs % 1000 || 1000, tick, false)
+        }
       }
-    }
-    tick()
-  }, [
-    settings,
-    ui.isPaused,
-    queueSpeak,
-    schedule,
-    updateUI,
-    displayRep,
-    statusText,
-    startConcentric,
-  ])
+      tick()
+    },
+    [
+      settings,
+      ui.isPaused,
+      queueSpeak,
+      schedule,
+      updateUI,
+      displayRep,
+      statusText,
+      startConcentric,
+    ],
+  )
 
   const resetInternalState = useCallback(
     (newStartingSet = 1) => {
@@ -658,15 +662,17 @@ export function useWorkoutTimer(
       updateUI({ isPaused: false })
       queueSpeak('Resuming', { priority: true })
 
+      const remaining = wState.current.remainingTime
+      if (wState.current.phase !== PHASES.REST) statusText.value = 'In Progress'
       switch (wState.current.phase) {
         case PHASES.COUNTDOWN:
-          startCountdown()
+          startCountdown(remaining)
           break
         case PHASES.CONCENTRIC:
-          startConcentric()
+          startConcentric(remaining)
           break
         case PHASES.ECCENTRIC:
-          startEccentric()
+          startEccentric(remaining)
           break
         case PHASES.REST:
           startRest()
@@ -684,22 +690,10 @@ export function useWorkoutTimer(
         // In `startRest`, we read it as elapsed.
         wState.current.remainingTime = elapsed
       } else {
-        // For other phases, it stores REMAINING time.
-        let duration: number
-        switch (wState.current.phase) {
-          case PHASES.COUNTDOWN:
-            duration = settings.countdownSeconds * 1000
-            break
-          case PHASES.CONCENTRIC:
-            duration = settings.concentricSeconds * 1000
-            break
-          case PHASES.ECCENTRIC:
-            duration = settings.eccentricSeconds * 1000
-            break
-          default:
-            duration = 0
-        }
-        wState.current.remainingTime = Math.max(0, duration - elapsed)
+        wState.current.remainingTime = Math.max(
+          0,
+          segmentDurationMs.current - elapsed,
+        )
       }
 
       updateUI({ isPaused: true })
@@ -709,7 +703,6 @@ export function useWorkoutTimer(
   }, [
     ui.isRunning,
     ui.isPaused,
-    settings,
     updateUI,
     queueSpeak,
     clearTimer,

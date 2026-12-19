@@ -185,6 +185,36 @@ describe('useData Hook', () => {
       )
     })
 
+    it('keeps an intentionally empty local routine list', async () => {
+      ;(AsyncStorage.getItem as jest.Mock).mockResolvedValue('[]')
+      const { result } = renderHook(() => useData())
+      await act(async () => {
+        await result.current.loadWorkouts()
+      })
+      expect(result.current.workouts).toEqual([])
+      expect(AsyncStorage.setItem).not.toHaveBeenCalled()
+    })
+
+    it('replaces stale local routines with an empty cloud list', async () => {
+      ;(AsyncStorage.getItem as jest.Mock).mockResolvedValue(null)
+      ;(getDoc as jest.Mock).mockResolvedValue({
+        exists: () => true,
+        data: () => ({ workouts: [] }),
+      })
+      ;(getDocs as jest.Mock).mockResolvedValue({ docs: [] })
+      const { result } = renderHook(() => useData())
+      await act(async () => {
+        await result.current.saveWorkouts(mockDefaultWorkouts, null)
+        await result.current.syncUserData(
+          mockUser,
+          defaultSettings,
+          mockDefaultWorkouts,
+        )
+      })
+      expect(result.current.workouts).toEqual([])
+      expect(AsyncStorage.setItem).toHaveBeenLastCalledWith('workouts', '[]')
+    })
+
     it('should load workouts from AsyncStorage', async () => {
       const customWorkouts: Workout[] = [
         { id: '2', name: 'My Workout', exercises: [] },
@@ -338,6 +368,28 @@ describe('useData Hook', () => {
 
       expect(result.current.isSetCompleted(exerciseId, 1)).toBe(true)
       expect(result.current.isSetCompleted(exerciseId, 2)).toBe(false)
+    })
+
+    it('ignores duplicate set numbers and stops at the first gap', async () => {
+      const { result } = renderHook(() => useData())
+      await act(async () => {
+        for (const [i, set] of [2, 1, 4, 1].entries()) {
+          await result.current.addHistoryEntry(
+            {
+              workoutId,
+              exerciseId,
+              exerciseName: 'Press',
+              reps: 10,
+              weight: 50,
+            },
+            set,
+            0,
+            1000 + i,
+            mockUser,
+          )
+        }
+      })
+      expect(result.current.getNextUncompletedSet(exerciseId)).toBe(3)
     })
 
     it('should get the next uncompleted set', async () => {
