@@ -63,7 +63,7 @@ test.describe('Journal Screen', () => {
     await page.locator('[data-testid="add-journal-note-button"]').click()
     await expect(page.locator('text=Save').first()).toBeVisible()
 
-    const searchInput = page.getByPlaceholder('Search/Add Supp...')
+    const searchInput = page.getByPlaceholder('Search or add a supplement')
 
     // Focus/click search bar to show suggestion box
     await searchInput.click()
@@ -96,7 +96,7 @@ test.describe('Journal Screen', () => {
     await page.locator('[data-testid="add-journal-note-button"]').click()
     await expect(page.locator('text=Save').first()).toBeVisible()
 
-    const searchInput = page.getByPlaceholder('Search/Add Supp...')
+    const searchInput = page.getByPlaceholder('Search or add a supplement')
     await searchInput.click()
     await expect(page.locator('text=Popular Supplements').first()).toBeVisible()
 
@@ -120,7 +120,7 @@ test.describe('Journal Screen', () => {
     await page.locator('[data-testid="add-journal-note-button"]').click()
     await expect(page.locator('text=Save').first()).toBeVisible()
 
-    const searchInput = page.getByPlaceholder('Search/Add Supp...')
+    const searchInput = page.getByPlaceholder('Search or add a supplement')
     await searchInput.fill('Creatine')
 
     await page.getByPlaceholder('Dosage').fill('10g')
@@ -142,7 +142,7 @@ test.describe('Journal Screen', () => {
     await expect(page.locator('text=Save').first()).toBeVisible()
 
     // Click search input to show suggestions and "Manage" button
-    const searchInput = page.getByPlaceholder('Search/Add Supp...')
+    const searchInput = page.getByPlaceholder('Search or add a supplement')
     await searchInput.click()
     await expect(
       page.locator('[data-testid="manage-supplements-button"]').first(),
@@ -202,7 +202,7 @@ test.describe('Journal Screen', () => {
     await page.locator('[data-testid="add-journal-note-button"]').click()
     await expect(page.locator('text=Save').first()).toBeVisible()
 
-    const searchInput = page.getByPlaceholder('Search/Add Supp...')
+    const searchInput = page.getByPlaceholder('Search or add a supplement')
     await searchInput.click()
     await expect(page.locator('text=Popular Supplements').first()).toBeVisible()
 
@@ -246,7 +246,7 @@ test.describe('Journal Screen', () => {
     await expect(page.locator('text=Save').first()).toBeVisible()
 
     // Click search input to show suggestions and "Manage" button
-    const searchInput = page.getByPlaceholder('Search/Add Supp...')
+    const searchInput = page.getByPlaceholder('Search or add a supplement')
     await searchInput.click()
     await expect(
       page.locator('[data-testid="manage-supplements-button"]').first(),

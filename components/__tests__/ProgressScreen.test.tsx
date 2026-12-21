@@ -67,8 +67,18 @@ const mockAnalytics = {
     currentWeekWorkouts: 3,
   },
   weeklyVolume: [
-    { label: 'W1', kgVolume: 10000, platesVolume: 300 },
-    { label: 'W2', kgVolume: 12000, platesVolume: 350 },
+    {
+      label: 'W1',
+      startDate: new Date(2026, 6, 6),
+      kgVolume: 10000,
+      platesVolume: 300,
+    },
+    {
+      label: 'W2',
+      startDate: new Date(2026, 6, 13),
+      kgVolume: 12000,
+      platesVolume: 350,
+    },
   ],
   exercises: [
     { id: 'ex1', name: 'Bench Press' },
@@ -199,6 +209,7 @@ describe('ProgressScreen', () => {
   it('switches to Workouts sub-tab and renders PRs per weight unit', async () => {
     const { getByText } = render(
       <ProgressScreen
+        mode="workouts"
         visible={true}
         onClose={jest.fn()}
         user={mockUser}
@@ -206,8 +217,7 @@ describe('ProgressScreen', () => {
       />,
     )
 
-    // Click "Workout Trends" tab
-    fireEvent.press(getByText('Workout Trends'))
+    expect(getByText('Workout Trends')).toBeTruthy()
 
     await waitFor(() => {
       expect(getByText('Bench Press')).toBeTruthy()
@@ -226,6 +236,7 @@ describe('ProgressScreen', () => {
   it('renders separate weekly volume and trend charts per weight unit', async () => {
     const { getByText } = render(
       <ProgressScreen
+        mode="workouts"
         visible={true}
         onClose={jest.fn()}
         user={mockUser}
@@ -233,7 +244,7 @@ describe('ProgressScreen', () => {
       />,
     )
 
-    fireEvent.press(getByText('Workout Trends'))
+    expect(getByText('Workout Trends')).toBeTruthy()
 
     await waitFor(() => {
       expect(getByText('Total weight × reps per week (kg)')).toBeTruthy()

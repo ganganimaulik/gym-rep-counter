@@ -152,7 +152,7 @@ export default function QuickLog({
     Number(reps) > 0 &&
     (weight === '' || (/^\d*[.,]?\d+$/.test(weight) && Number.isFinite(load)))
   return (
-    <Row className="rounded-2xl bg-zinc-900 border border-zinc-800 p-3 gap-3">
+    <Row className="rounded-2xl bg-zinc-900 border border-zinc-800 p-3 gap-2">
       <Row className="flex-row items-center justify-between">
         <Label className="text-white font-bold text-base">
           Set {set} of {exercise.sets}
@@ -257,7 +257,7 @@ export default function QuickLog({
           Keyboard.dismiss()
           onLog({ weight: load, reps: Number(reps), weightUnit, variant })
         }}
-        className={`rounded-xl items-center py-4 ${valid && !busy ? 'bg-emerald-600' : 'bg-zinc-700'}`}>
+        className={`rounded-xl items-center py-3 ${valid && !busy ? 'bg-emerald-600' : 'bg-zinc-700'}`}>
         <Label className="text-base text-white font-bold">
           {final ? 'Log Set & Finish' : 'Log Set & Rest'}
         </Label>

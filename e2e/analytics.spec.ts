@@ -16,10 +16,10 @@ test.describe('Analytics Screen', () => {
     page,
   }) => {
     await expect(page.locator('text=Workout Trends').first()).toBeVisible()
-    await expect(page.locator('text=Health & TDEE').first()).toBeVisible()
+    await expect(page.getByTestId('section-health')).toBeVisible()
 
     // Switch to Health & TDEE tab
-    await page.click('text=Health & TDEE')
+    await page.getByTestId('section-health').click()
     await page.waitForTimeout(1000)
 
     // Default state: Start Tracking
@@ -33,7 +33,7 @@ test.describe('Analytics Screen', () => {
 
   test('should log, edit, and delete daily stats', async ({ page }) => {
     // 1. Setup TDEE first
-    await page.click('text=Health & TDEE')
+    await page.getByTestId('section-health').click()
     await page.waitForTimeout(1000)
     await page.click('text=Start Tracking')
 
@@ -72,7 +72,7 @@ test.describe('Analytics Screen', () => {
   test('should log a decimal weight on a day picked in the date picker', async ({
     page,
   }) => {
-    await page.click('text=Health & TDEE')
+    await page.getByTestId('section-health').click()
     await page.waitForTimeout(1000)
     await page.click('text=Start Tracking')
 
@@ -126,7 +126,7 @@ test.describe('Analytics Screen', () => {
     page,
   }) => {
     // 1. Setup TDEE first
-    await page.click('text=Health & TDEE')
+    await page.getByTestId('section-health').click()
     await page.waitForTimeout(1000)
     await page.click('text=Start Tracking')
 

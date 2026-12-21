@@ -107,7 +107,7 @@ function Training({
         <Box className="flex-row items-center">
           <Label className="text-zinc-400 text-xs flex-1">Metric</Label>
           <Label className="text-zinc-400 text-xs">Total</Label>
-          <Label className="text-zinc-400 text-xs w-20 text-right">
+          <Label className="text-zinc-400 text-xs w-24 text-right">
             Change
           </Label>
         </Box>
@@ -122,7 +122,7 @@ function Training({
             </Label>
             {previous && (
               <Label
-                className={`w-20 text-right font-bold text-sm ${diff > 0 ? 'text-emerald-400' : 'text-zinc-400'}`}>
+                className={`w-24 text-right font-bold text-sm ${diff > 0 ? 'text-emerald-400' : 'text-zinc-400'}`}>
                 {diff > 0 ? '+' : ''}
                 {numberLabel(diff)}
               </Label>
@@ -494,6 +494,12 @@ export function WeeklyReport(props: Props & { back: () => void }) {
           <Label className="text-white text-lg font-bold">Training</Label>
           {status ?? (
             <>
+              {offset === 0 && (
+                <Label className="text-indigo-200 text-sm">
+                  Week in progress · {range(current.start, current.end)}
+                </Label>
+              )}
+              <Highs highs={current.highs} />
               <Training
                 weekly
                 totals={current.totals}
@@ -505,7 +511,6 @@ export function WeeklyReport(props: Props & { back: () => void }) {
                   No sets logged in this period.
                 </Label>
               )}
-              <Highs highs={current.highs} />
               {current.sessions.map((session) => {
                 const name =
                   data.workouts.find((w) => w.id === session.id)?.name ??

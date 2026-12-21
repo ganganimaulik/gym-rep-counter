@@ -30,6 +30,7 @@ test('configures the increase, then applies it without changing saved history un
   await page.goto('/')
   await page.getByTestId('tab-workout').click()
   await page.getByTestId('section-routines').click()
+  await page.getByText('Edit', { exact: true }).first().click()
   await page.getByText('1. Bench Press').click()
   await page.getByTestId('progression-min').fill('11')
   await expect(

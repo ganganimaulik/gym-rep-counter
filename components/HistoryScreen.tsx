@@ -50,6 +50,9 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({
     historyVersion,
     workouts,
   } = dataHook
+  const [unit, setUnit] = useState<WeightUnit>()
+  const [search, setSearch] = useState('')
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [history, setHistory] = useState<WorkoutSet[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [hasMore, setHasMore] = useState(true)
@@ -225,14 +228,16 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({
     setEditModal({ visible: false, item: null })
   }
 
-  const renderItem = ({
+  const renderSet = ({
     item,
     index,
     section,
+    grouped,
   }: {
     item: WorkoutSet
     index: number
     section: { data: WorkoutSet[] }
+    grouped?: boolean
   }) => {
     // Skip rendering if item has no valid date
     if (!item.date || typeof item.date.toDate !== 'function') {
@@ -262,13 +267,16 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({
 
     return (
       <StyledTouchableOpacity
+        key={item.id}
+        accessibilityRole="button"
+        accessibilityLabel={`Edit ${item.exerciseName} set ${item.set}`}
         onPress={() => handleItemPress(item)}
         activeOpacity={0.7}
         className="bg-zinc-900 border border-zinc-800/85 p-4 rounded-2xl mb-3 shadow-xl">
         <StyledView className="flex-row justify-between items-start">
           <StyledView className="flex-1">
             <StyledText className="text-white font-black text-base">
-              {item.exerciseName}
+              {grouped ? 'Set ' + item.set : item.exerciseName}
               {item.variant ? (
                 <StyledText className="text-indigo-400 font-bold text-sm">
                   {'  '}
@@ -295,7 +303,7 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({
             <Pencil color="#71717a" size={14} />
           </StyledView>
         </StyledView>
-        <StyledText className="text-zinc-500 text-[10px] font-bold uppercase tracking-wider mt-2">
+        <StyledText className="text-zinc-400 text-[10px] font-bold uppercase tracking-wider mt-2">
           {item.date.toDate().toLocaleTimeString(undefined, {
             hour: '2-digit',
             minute: '2-digit',
@@ -305,6 +313,8 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({
     )
   }
 
+  const query = search.trim().toLowerCase()
+  const filtered = !!query || !!unit
   const sections = useMemo(() => {
     const grouped = history
       .filter((item) => item.date && typeof item.date.toDate === 'function')
@@ -327,16 +337,57 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({
 
     return Object.keys(grouped)
       .sort((a, b) => b.localeCompare(a)) // Sorts YYYY-MM-DD strings descending
-      .map((date) => ({
-        title: date,
-        data: grouped[date],
-      }))
-  }, [history])
+      .map((date) => {
+        // Retain original indices so filters and grouping never change rest intervals.
+        const day = grouped[date]
+        const groups = new Map<
+          string,
+          { id: string; name: string; routine: string; indices: number[] }
+        >()
+        day.forEach((item, index) => {
+          if (unit && (item.weightUnit ?? 'kg') !== unit) return
+          const routine =
+            workouts?.find((w) => w.id === item.workoutId)?.name ?? 'Workout'
+          if (
+            query &&
+            ![
+              item.exerciseName,
+              routine,
+              item.gym ?? equipment.legacyGym,
+              item.variant,
+              item.machine,
+            ].some((v) => v?.toLowerCase().includes(query))
+          )
+            return
+          const id = JSON.stringify([
+            date,
+            item.workoutId,
+            item.exerciseId,
+            item.exerciseName,
+          ])
+          const group = groups.get(id) ?? {
+            id,
+            name: item.exerciseName,
+            routine,
+            indices: [],
+          }
+          group.indices.push(index)
+          groups.set(id, group)
+        })
+        return {
+          title: date,
+          key: date,
+          day,
+          data: Array.from(groups.values()),
+        }
+      })
+      .filter((section) => section.data.length)
+  }, [history, query, unit, workouts, equipment.legacyGym])
 
   if (!visible) return null
 
   return (
-    <StyledView className="flex-1 bg-zinc-950 p-4">
+    <StyledView className="flex-1 bg-zinc-950 p-4 w-full max-w-md mx-auto">
       {/* Header */}
       <StyledView className="flex-row justify-between items-center pb-3 border-b border-zinc-900 mb-4">
         <StyledText className="text-2xl font-black text-white">
@@ -344,9 +395,91 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({
         </StyledText>
       </StyledView>
 
+      {!!history.length && (
+        <StyledView className="flex-row items-center gap-2">
+          <StyledTextInput
+            testID="history-search"
+            accessibilityLabel="Search history"
+            value={search}
+            onChangeText={setSearch}
+            placeholder="Exercise, routine, gym or variation"
+            placeholderTextColor="#a1a1aa"
+            className="bg-zinc-900 text-white p-3 flex-1 rounded-xl min-h-[44px]"
+          />
+          {!!search && (
+            <StyledTouchableOpacity
+              accessibilityRole="button"
+              onPress={() => setSearch('')}
+              className="p-3">
+              <StyledText className="text-indigo-300">Clear</StyledText>
+            </StyledTouchableOpacity>
+          )}
+        </StyledView>
+      )}
+      {!!history.length &&
+        (unit || history.some((s) => s.weightUnit === 'plates')) && (
+          <StyledView className="flex-row gap-2 mt-2">
+            {([undefined, 'kg', 'plates'] as const).map((value) => (
+              <StyledTouchableOpacity
+                key={value ?? 'all'}
+                accessibilityRole="button"
+                accessibilityState={{ selected: unit === value }}
+                onPress={() => setUnit(value)}
+                className={`px-4 min-h-[44px] justify-center rounded-xl ${unit === value ? 'bg-indigo-950' : 'bg-zinc-900'}`}>
+                <StyledText
+                  className={`font-semibold ${unit === value ? 'text-indigo-200' : 'text-zinc-400'}`}>
+                  {value ?? 'All units'}
+                </StyledText>
+              </StyledTouchableOpacity>
+            ))}
+          </StyledView>
+        )}
       <SectionList
         sections={sections}
-        renderItem={renderItem}
+        keyboardShouldPersistTaps="handled"
+        extraData={expanded}
+        renderItem={({ item, section }) => {
+          const multi = item.indices.length > 1
+          const show = !multi || !!expanded[item.id]
+          return (
+            <StyledView>
+              {multi ? (
+                <StyledTouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: show }}
+                  onPress={() =>
+                    setExpanded((old) => ({ ...old, [item.id]: !show }))
+                  }
+                  className="flex-row items-center bg-zinc-900 rounded-xl p-3 mb-2">
+                  <StyledView className="flex-1">
+                    <StyledText className="text-white text-base font-bold">
+                      {item.name}
+                    </StyledText>
+                    <StyledText className="text-zinc-400">
+                      {item.routine}
+                    </StyledText>
+                  </StyledView>
+                  <StyledText className="text-indigo-300 font-bold">
+                    {item.indices.length} sets {show ? '−' : '+'}
+                  </StyledText>
+                </StyledTouchableOpacity>
+              ) : (
+                <StyledText className="text-zinc-400 mb-1 text-xs">
+                  {item.routine}
+                </StyledText>
+              )}
+              {show &&
+                item.indices.map((index) =>
+                  renderSet({
+                    item: section.day[index],
+                    index,
+                    section: { data: section.day },
+                    grouped: multi,
+                  }),
+                )}
+            </StyledView>
+          )
+        }}
         stickySectionHeadersEnabled={false}
         keyExtractor={(item) => item.id}
         renderSectionHeader={({ section: { title } }) => {
@@ -357,7 +490,7 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({
           const date = new Date(year, month, day)
 
           return (
-            <StyledText className="text-zinc-500 text-xs font-black tracking-[0.2em] mt-6 mb-3 uppercase">
+            <StyledText className="text-zinc-400 text-xs font-black tracking-[0.2em] mt-6 mb-3 uppercase">
               {date.toLocaleDateString(undefined, {
                 weekday: 'short',
                 year: 'numeric',
@@ -369,7 +502,7 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({
         }}
         contentContainerStyle={{ paddingBottom: 60 }}
         onEndReached={() => {
-          if (!isInitialLoad) {
+          if (!isInitialLoad && !filtered) {
             loadHistory()
           }
         }}
@@ -381,11 +514,24 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({
               color="#ffffff"
               style={{ marginTop: 16 }}
             />
+          ) : filtered && hasMore ? (
+            <StyledTouchableOpacity
+              accessibilityRole="button"
+              onPress={loadHistory}
+              className="p-4">
+              <StyledText className="text-center text-indigo-300">
+                Search older sets
+              </StyledText>
+            </StyledTouchableOpacity>
           ) : null
         }
         ListEmptyComponent={
-          !isLoading && history.length === 0 ? (
-            <StyledText className="text-zinc-500 text-center font-semibold mt-16 text-sm">
+          !isLoading && filtered ? (
+            <StyledText className="text-zinc-400 my-4 text-center">
+              {hasMore ? 'No matches in loaded sets' : 'No matching sets'}
+            </StyledText>
+          ) : !isLoading && history.length === 0 ? (
+            <StyledText className="text-zinc-400 text-center font-semibold mt-16 text-sm">
               No workout history yet. Complete a set to get started!
             </StyledText>
           ) : null
@@ -394,7 +540,7 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({
 
       {/* Edit History Modal */}
       <Modal
-        animationType="fade"
+        animationType={Platform.OS === 'web' ? 'none' : 'slide'}
         transparent={true}
         visible={editModal.visible}
         onRequestClose={handleEditClose}>
@@ -404,17 +550,17 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({
           <StyledBlurView
             intensity={25}
             tint="dark"
-            className="flex-1 justify-center items-center px-4 bg-black/40">
+            className="flex-1 justify-end items-center bg-black/40">
             <ScrollView
               style={{ width: '100%', flexGrow: 0 }}
               contentContainerStyle={{ alignItems: 'center' }}
               keyboardShouldPersistTaps="handled">
-              <StyledView className="bg-zinc-900 border border-zinc-800 p-6 rounded-2xl w-full max-w-sm shadow-2xl">
+              <StyledView className="bg-zinc-900 border border-zinc-800 p-6 rounded-t-2xl w-full max-w-md shadow-2xl">
                 <StyledText className="text-white text-xl font-black mb-1 text-center">
                   Edit Set Log
                 </StyledText>
                 {editModal.item && (
-                  <StyledText className="text-zinc-500 text-xs font-bold text-center mb-4 uppercase tracking-wider">
+                  <StyledText className="text-zinc-400 text-xs font-bold text-center mb-4 uppercase tracking-wider">
                     {editModal.item.exerciseName}
                   </StyledText>
                 )}
@@ -529,7 +675,7 @@ const HistoryScreen: React.FC<HistoryScreenProps> = ({
                           className={`text-[10px] font-black uppercase tracking-wider ${
                             editWeightUnit === unit
                               ? 'text-white'
-                              : 'text-zinc-500'
+                              : 'text-zinc-400'
                           }`}>
                           {unit}
                         </StyledText>

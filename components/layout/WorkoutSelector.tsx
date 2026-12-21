@@ -25,17 +25,20 @@ const SetTracker: React.FC<SetTrackerProps> = ({
   onSetLongPress,
   onAddSetPress,
 }) => (
-  <StyledView className="flex-row justify-end items-center flex-wrap gap-2">
+  <StyledView className="flex-row justify-end items-center flex-wrap gap-1 max-w-[68%]">
     {Array.from({ length: totalSets }, (_, i) => i + 1).map((setNumber) => {
       const completed = isSetCompleted(setNumber)
       return (
         <StyledTouchableOpacity
           key={setNumber}
+          accessibilityRole="button"
+          accessibilityLabel={`Set ${setNumber}${completed ? ', completed' : ''}`}
+          accessibilityHint="Hold to remove set"
           testID={`set-tracker-button-${setNumber}`}
           onPress={() => onSetPress(setNumber)}
           onLongPress={() => onSetLongPress(setNumber)}
           activeOpacity={0.7}
-          className={`w-8 h-8 rounded-full justify-center items-center ${
+          className={`w-9 h-9 rounded-full justify-center items-center ${
             completed
               ? 'bg-emerald-500 shadow-md shadow-emerald-500/20'
               : 'bg-zinc-800 border border-zinc-700'
@@ -51,10 +54,12 @@ const SetTracker: React.FC<SetTrackerProps> = ({
       )
     })}
     <StyledTouchableOpacity
+      accessibilityRole="button"
+      accessibilityLabel="Add set"
       testID="add-set-button"
       onPress={onAddSetPress}
       activeOpacity={0.7}
-      className="w-8 h-8 rounded-full justify-center items-center bg-zinc-900 border border-dashed border-zinc-600">
+      className="w-9 h-9 rounded-full justify-center items-center bg-zinc-900 border border-dashed border-zinc-600">
       <Plus color="#a1a1aa" size={16} strokeWidth={3} />
     </StyledTouchableOpacity>
   </StyledView>
@@ -96,7 +101,7 @@ const WorkoutSelector: React.FC<WorkoutSelectorProps> = ({
   arePreviousSetsCompleted,
 }) => {
   return (
-    <StyledView className="bg-zinc-900/90 border border-zinc-800/80 rounded-2xl p-3 space-y-3 shadow-xl">
+    <StyledView className="bg-zinc-900/90 border border-zinc-800/80 rounded-2xl p-2 gap-2">
       <WorkoutPicker
         selectedValue={currentWorkout?.id || null}
         onValueChange={(itemValue) => selectWorkout(itemValue)}
@@ -104,7 +109,7 @@ const WorkoutSelector: React.FC<WorkoutSelectorProps> = ({
       />
 
       {currentWorkout && (
-        <StyledView className="border-t border-zinc-800/80 pt-3">
+        <StyledView className="px-1">
           <StyledView className="flex-row justify-between items-center">
             <StyledView className="flex-1 mr-2">
               <StyledText className="text-base font-black text-white leading-tight">
@@ -135,8 +140,8 @@ const WorkoutSelector: React.FC<WorkoutSelectorProps> = ({
             />
           </StyledView>
 
-          <StyledView className="flex-row justify-between items-center mt-2 pt-2 border-t border-zinc-800/40">
-            <StyledText className="text-xs font-bold text-zinc-500">
+          <StyledView className="flex-row justify-between items-center mt-1">
+            <StyledText className="text-xs font-bold text-zinc-400">
               Exercise {currentExerciseIndex + 1} of{' '}
               {currentWorkout.exercises.length}
             </StyledText>
@@ -156,7 +161,7 @@ const WorkoutSelector: React.FC<WorkoutSelectorProps> = ({
             onPress={prevExercise}
             disabled={currentExerciseIndex === 0}
             activeOpacity={0.7}
-            className={`py-2.5 rounded-xl flex-1 items-center justify-center flex-row ${
+            className={`min-h-[44px] rounded-xl flex-1 items-center justify-center flex-row ${
               currentExerciseIndex === 0
                 ? 'bg-zinc-950/40 opacity-40'
                 : 'bg-zinc-800 border border-zinc-700'
@@ -176,7 +181,7 @@ const WorkoutSelector: React.FC<WorkoutSelectorProps> = ({
               currentExerciseIndex >= currentWorkout.exercises.length - 1
             }
             activeOpacity={0.7}
-            className={`py-2.5 rounded-xl flex-1 items-center justify-center flex-row ${
+            className={`min-h-[44px] rounded-xl flex-1 items-center justify-center flex-row ${
               currentExerciseIndex >= currentWorkout.exercises.length - 1
                 ? 'bg-zinc-950/40 opacity-40'
                 : 'bg-zinc-800 border border-zinc-700'

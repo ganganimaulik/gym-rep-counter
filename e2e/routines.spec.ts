@@ -22,6 +22,7 @@ test.describe('Routines Flow', () => {
     const routineCard = page
       .locator('div.rounded-2xl', { hasText: 'Day 1 (Lower)' })
       .last()
+    await routineCard.getByText('Edit', { exact: true }).click()
     await expect(routineCard.locator('text=1. Leg Press')).toBeVisible()
     await expect(routineCard.locator('text=2. RDL')).toBeVisible()
 

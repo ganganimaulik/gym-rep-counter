@@ -76,8 +76,8 @@ test.describe('Gym Rep Counter E2E Tests', () => {
 
     // Navigate to Analytics
     await page.getByTestId('tab-progress').click()
-    // Default sub-tab is Health & TDEE. Let's switch to Workout Trends
-    await page.getByText('Workout Trends').click()
+    // Open workout trends
+    await page.getByTestId('section-progress').click()
     await expect(page.getByText('Activity Streak')).toBeVisible()
 
     // Navigate to Journal
@@ -99,7 +99,7 @@ test.describe('Gym Rep Counter E2E Tests', () => {
     await page.getByText('Day 1 (Lower)').click()
 
     // Verify active exercise card info
-    await expect(page.getByText('Leg Press')).toBeVisible()
+    await expect(page.getByText('Leg Press', { exact: true })).toBeVisible()
     await expect(page.getByText('Target: 10 Reps')).toBeVisible()
     await expect(page.getByText('Exercise 1 of 5')).toBeVisible()
 
@@ -222,7 +222,7 @@ test.describe('Gym Rep Counter E2E Tests', () => {
     await page.getByTestId('section-history').click()
 
     // Log card should be visible
-    await expect(page.getByText('Leg Press')).toBeVisible()
+    await expect(page.getByText('Leg Press', { exact: true })).toBeVisible()
     await expect(page.getByText('10 reps @ 95 kg')).toBeVisible()
 
     // Click the log card to open Edit History modal
@@ -251,7 +251,7 @@ test.describe('Gym Rep Counter E2E Tests', () => {
     await page.getByTestId('tab-progress').click()
 
     // Switch to Health & TDEE sub-tab
-    await page.getByText('Health & TDEE').click()
+    await page.getByTestId('section-health').click()
 
     // Config form should be visible since TDEE config doesn't exist yet
     await expect(page.getByText('Weight Unit')).toBeVisible()
@@ -290,12 +290,14 @@ test.describe('Gym Rep Counter E2E Tests', () => {
       .fill('Smashed heavy squats!')
 
     // Add supplement details
-    await page.getByPlaceholder('Search/Add Supp...').fill('Protein Shake')
+    await page
+      .getByPlaceholder('Search or add a supplement')
+      .fill('Protein Shake')
     await page.getByPlaceholder('Dosage').fill('30g')
     await page.locator('[data-testid="add-supplement-button"]').click()
 
     // Suggestions box fill test: Focus input first to show popular list
-    await page.getByPlaceholder('Search/Add Supp...').click()
+    await page.getByPlaceholder('Search or add a supplement').click()
     await page.locator('text=Creatine').first().click()
     await page.locator('[data-testid="add-supplement-button"]').click()
 
@@ -375,7 +377,7 @@ test.describe('Gym Rep Counter E2E Tests', () => {
 
     // 2. Navigate to Analytics -> Workout Trends
     await page.getByTestId('tab-progress').click()
-    await page.getByText('Workout Trends').click()
+    await page.getByTestId('section-progress').click()
 
     // Verify streak updated
     await expect(page.getByTestId('streak-current-count')).toHaveText('1')
@@ -397,7 +399,7 @@ test.describe('Gym Rep Counter E2E Tests', () => {
     page,
   }) => {
     await page.getByTestId('tab-progress').click()
-    await page.getByText('Health & TDEE').click()
+    await page.getByTestId('section-health').click()
 
     await page.getByText('Start Tracking').click()
 
@@ -455,7 +457,7 @@ test.describe('Gym Rep Counter E2E Tests', () => {
     await page
       .getByPlaceholder('How did you feel today?')
       .fill('Felt strong today - updated')
-    await page.getByPlaceholder('Search/Add Supp...').fill('Omega 3')
+    await page.getByPlaceholder('Search or add a supplement').fill('Omega 3')
     await page.getByPlaceholder('Dosage').fill('1000mg')
     await page.locator('[data-testid="add-supplement-button"]').click()
     await page.locator('[data-testid="journal-note-save-button"]').click()
@@ -539,7 +541,7 @@ test.describe('Gym Rep Counter E2E Tests', () => {
     await expect(page.getByPlaceholder('How did you feel today?')).toBeVisible()
 
     // Focus the search input to show popular supplements
-    await page.getByPlaceholder('Search/Add Supp...').click()
+    await page.getByPlaceholder('Search or add a supplement').click()
     await expect(page.locator('text=Popular Supplements').first()).toBeVisible()
 
     // Tap "Manage" to open the Manage Supplements modal

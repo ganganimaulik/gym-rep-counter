@@ -21,7 +21,7 @@ describe('RepJumper', () => {
       />,
     )
 
-    expect(getByText('Jump to Rep')).toBeTruthy()
+    expect(getByText('Choose a rep')).toBeTruthy()
 
     for (let i = 1; i <= 5; i++) {
       expect(getByText(i.toString())).toBeTruthy()

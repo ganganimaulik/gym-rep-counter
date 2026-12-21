@@ -214,6 +214,8 @@ describe('App — dynamic sets', () => {
   // Render the app and wait until the restored workout's set tracker appears.
   const renderWithTracker = async () => {
     const utils = render(<App />)
+    if (mockWorkoutTimerValue.isRunning)
+      fireEvent.press(await utils.findByTestId('active-setup'))
     await waitFor(() => {
       expect(utils.getByTestId('set-tracker-button-3')).toBeTruthy()
     })

@@ -36,7 +36,7 @@ const RepJumper: React.FC<RepJumperProps> = ({
   return (
     <StyledView testID="rep-jumper-container">
       <StyledText className="text-sm font-medium text-gray-400 mb-4 text-center">
-        Jump to Rep
+        Choose a rep
       </StyledText>
       <StyledView className="flex-row flex-wrap justify-center gap-4">
         {renderNumberButtons()}

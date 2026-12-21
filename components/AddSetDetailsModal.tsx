@@ -1,3 +1,4 @@
+import Action from './Action'
 import React, { useMemo, useState } from 'react'
 import {
   Modal,
@@ -5,7 +6,6 @@ import {
   View,
   Text,
   TextInput,
-  Button,
   TouchableOpacity,
   Keyboard,
   Platform,
@@ -103,7 +103,7 @@ const AddSetDetailsModal: React.FC<AddSetDetailsModalProps> = ({
 
   return (
     <Modal
-      animationType="fade"
+      animationType={Platform.OS === 'web' ? 'none' : 'slide'}
       transparent={true}
       visible={visible}
       onRequestClose={onClose}>
@@ -111,12 +111,12 @@ const AddSetDetailsModal: React.FC<AddSetDetailsModalProps> = ({
         <StyledSafeAreaView className="flex-1">
           <StyledKeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-            className="flex-1 justify-center items-center">
+            className="flex-1 justify-end items-center">
             <ScrollView
               style={{ width: '100%', flexGrow: 0 }}
               contentContainerStyle={{ alignItems: 'center' }}
               keyboardShouldPersistTaps="handled">
-              <StyledView className="bg-gray-800 p-6 rounded-lg w-11/12">
+              <StyledView className="bg-zinc-900 p-5 rounded-t-2xl w-full max-w-md">
                 <StyledText
                   className={`text-white text-2xl font-bold text-center ${exerciseName ? 'mb-1' : 'mb-4'}`}>
                   Set Complete
@@ -135,7 +135,7 @@ const AddSetDetailsModal: React.FC<AddSetDetailsModalProps> = ({
                 )}
                 {variants && variants.length > 0 ? (
                   <>
-                    <StyledText className="text-gray-300 mb-2">
+                    <StyledText className="text-zinc-300 mb-2">
                       Variant
                     </StyledText>
                     <StyledView className="flex-row flex-wrap gap-2 mb-4">
@@ -147,14 +147,14 @@ const AddSetDetailsModal: React.FC<AddSetDetailsModalProps> = ({
                             setVariant((prev) => (prev === v ? undefined : v))
                           }
                           activeOpacity={0.7}
-                          className={`px-3 py-2 rounded-lg border ${
+                          className={`px-3 py-2 rounded-xl border ${
                             variant === v
                               ? 'bg-indigo-600 border-indigo-500'
-                              : 'bg-gray-700 border-gray-600'
+                              : 'bg-zinc-950 border border-zinc-800 border-gray-600'
                           }`}>
                           <StyledText
                             className={`text-sm font-semibold ${
-                              variant === v ? 'text-white' : 'text-gray-300'
+                              variant === v ? 'text-white' : 'text-zinc-300'
                             }`}>
                             {v}
                           </StyledText>
@@ -163,9 +163,9 @@ const AddSetDetailsModal: React.FC<AddSetDetailsModalProps> = ({
                     </StyledView>
                   </>
                 ) : null}
-                <StyledText className="text-gray-300 mb-2">Reps</StyledText>
+                <StyledText className="text-zinc-300 mb-2">Reps</StyledText>
                 <StyledTextInput
-                  className="bg-gray-700 text-white p-3 rounded-lg mb-4 text-lg"
+                  className="bg-zinc-950 border border-zinc-800 text-white p-3 rounded-xl mb-4 text-lg"
                   keyboardType="number-pad"
                   value={reps}
                   onChangeText={setReps}
@@ -174,17 +174,17 @@ const AddSetDetailsModal: React.FC<AddSetDetailsModalProps> = ({
                   testID="reps-input"
                 />
                 <StyledView className="flex-row justify-between items-center mb-2">
-                  <StyledText className="text-gray-300">
+                  <StyledText className="text-zinc-300">
                     Weight ({weightUnit})
                   </StyledText>
-                  <StyledView className="flex-row bg-gray-700 rounded-lg overflow-hidden">
+                  <StyledView className="flex-row bg-zinc-950 border border-zinc-800 rounded-xl overflow-hidden">
                     {(['kg', 'plates'] as WeightUnit[]).map((unit) => (
                       <StyledTouchableOpacity
                         key={unit}
                         testID={`weight-unit-${unit}`}
                         onPress={() => setWeightUnit(unit)}
                         activeOpacity={0.7}
-                        className={`px-3 py-1.5 ${
+                        className={`px-3 py-3 ${
                           weightUnit === unit ? 'bg-indigo-600' : ''
                         }`}>
                         <StyledText
@@ -198,7 +198,7 @@ const AddSetDetailsModal: React.FC<AddSetDetailsModalProps> = ({
                   </StyledView>
                 </StyledView>
                 <StyledTextInput
-                  className="bg-gray-700 text-white p-3 rounded-lg mb-4 text-lg"
+                  className="bg-zinc-950 border border-zinc-800 text-white p-3 rounded-xl mb-4 text-lg"
                   keyboardType="decimal-pad"
                   value={weight}
                   onChangeText={setWeight}
@@ -207,12 +207,9 @@ const AddSetDetailsModal: React.FC<AddSetDetailsModalProps> = ({
                   autoFocus={true}
                   testID="weight-input"
                 />
-                <Button
-                  title={isSubmitting ? 'Saving...' : 'Save'}
-                  onPress={handleSubmit}
-                  color="#4F46E5"
-                  disabled={isSubmitting}
-                />
+                <Action onPress={handleSubmit} disabled={isSubmitting}>
+                  {isSubmitting ? 'Saving...' : 'Save'}
+                </Action>
               </StyledView>
             </ScrollView>
           </StyledKeyboardAvoidingView>

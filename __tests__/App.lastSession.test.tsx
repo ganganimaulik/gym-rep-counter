@@ -238,6 +238,8 @@ describe('App — last session panel', () => {
     ])
 
     const { getByTestId, queryByTestId } = await renderActive()
+    await waitFor(() => expect(getByTestId('last-session-toggle')).toBeTruthy())
+    fireEvent.press(getByTestId('last-session-toggle'))
 
     await waitFor(() => {
       expect(getByTestId('last-session-panel')).toBeTruthy()
@@ -261,6 +263,8 @@ describe('App — last session panel', () => {
     ])
 
     const { getByTestId } = await renderActive()
+    await waitFor(() => expect(getByTestId('last-session-toggle')).toBeTruthy())
+    fireEvent.press(getByTestId('last-session-toggle'))
 
     await waitFor(() => {
       expect(
@@ -292,6 +296,8 @@ describe('App — last session panel', () => {
     ])
 
     const { getByTestId } = await renderActive()
+    await waitFor(() => expect(getByTestId('last-session-toggle')).toBeTruthy())
+    fireEvent.press(getByTestId('last-session-toggle'))
     await waitFor(() => {
       expect(getByTestId('last-session-panel')).toBeTruthy()
     })

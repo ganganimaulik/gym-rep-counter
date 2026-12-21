@@ -1,3 +1,4 @@
+import Action from './Action'
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import {
   Modal,
@@ -412,6 +413,8 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
 
     return (
       <StyledTouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel={'Edit entry ' + item.note}
         onPress={() => handleItemPress(item)}
         activeOpacity={0.7}
         className="bg-zinc-900 border border-zinc-800/85 p-4 rounded-2xl mb-3 shadow-xl">
@@ -431,11 +434,11 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
               <StyledView
                 key={index}
                 className="bg-violet-500/10 border border-violet-500/20 px-2.5 py-0.5 rounded-lg flex-row items-center">
-                <StyledText className="text-violet-400 font-semibold text-[10px] tracking-wide">
+                <StyledText className="text-violet-400 font-semibold text-[11px] tracking-wide">
                   {supp.name}
                 </StyledText>
                 {supp.dosage ? (
-                  <StyledText className="text-violet-300 text-[9px] font-medium ml-1">
+                  <StyledText className="text-violet-300 text-[11px] font-medium ml-1">
                     {supp.dosage}
                   </StyledText>
                 ) : null}
@@ -443,7 +446,7 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
             ))}
           </StyledView>
         )}
-        <StyledText className="text-zinc-500 text-[10px] font-bold uppercase tracking-wider mt-3">
+        <StyledText className="text-zinc-400 text-[11px] font-bold uppercase tracking-wider mt-3">
           {item.date.toDate().toLocaleTimeString(undefined, {
             hour: '2-digit',
             minute: '2-digit',
@@ -514,7 +517,7 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
   if (!visible) return null
 
   return (
-    <StyledView className="flex-1 bg-zinc-950 p-4">
+    <StyledView className="flex-1 bg-zinc-950 p-4 w-full mx-auto max-w-md">
       {/* Header */}
       <StyledView className="flex-row justify-between items-center pb-3 border-b border-zinc-900 mb-4">
         <StyledText className="text-2xl font-black text-white">
@@ -522,18 +525,25 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
         </StyledText>
         <StyledView className="flex-row items-center gap-2">
           <StyledTouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Export data"
             testID="export-journal-button"
             onPress={() => setExportModalVisible(true)}
             activeOpacity={0.7}
-            className="bg-zinc-900 p-2 rounded-full border border-zinc-800">
+            className="bg-zinc-900 p-3 rounded-full border border-zinc-800">
             <Download color="#0ea5e9" size={20} />
           </StyledTouchableOpacity>
           <StyledTouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Add entry"
             testID="add-journal-note-button"
             onPress={handleOpenAddEntry}
             activeOpacity={0.7}
-            className="bg-sky-600/20 p-2 rounded-full border border-sky-500/30">
-            <Plus color="#0ea5e9" size={20} />
+            className="bg-indigo-600 px-3 py-3 flex-row items-center gap-1 rounded-xl">
+            <Plus color="white" size={18} />
+            <StyledText className="text-white font-semibold">
+              Add entry
+            </StyledText>
           </StyledTouchableOpacity>
         </StyledView>
       </StyledView>
@@ -552,14 +562,14 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
               testID="supplement-status-panel"
               className="bg-zinc-900 border border-zinc-800/85 rounded-2xl p-4 mb-4">
               <StyledView className="flex-row justify-between items-center mb-3">
-                <StyledText className="text-zinc-400 text-[10px] font-black tracking-[0.15em] uppercase">
+                <StyledText className="text-zinc-400 text-[11px] font-black tracking-[0.15em] uppercase">
                   {"Today's Supplements"}
                 </StyledText>
                 {!hasJournalToday && (
                   <StyledView
                     testID="journal-reminder-badge"
                     className="bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-lg flex-row items-center gap-1">
-                    <StyledText className="text-amber-400 text-[9px] font-bold">
+                    <StyledText className="text-amber-400 text-[11px] font-bold">
                       📓 No journal entry
                     </StyledText>
                   </StyledView>
@@ -591,12 +601,12 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
                       activeOpacity={0.7}
                       className="px-2.5 py-1.5 rounded-xl flex-row items-center gap-1.5 border bg-amber-500/10 border-amber-500/30">
                       <AlertTriangle color="#f59e0b" size={10} />
-                      <StyledText className="text-[10px] font-semibold tracking-wide text-amber-400">
+                      <StyledText className="text-[11px] font-semibold tracking-wide text-amber-400">
                         {supp.name}
                         {progressText}
                       </StyledText>
                       {supp.defaultDosage ? (
-                        <StyledText className="text-[9px] font-medium text-amber-300">
+                        <StyledText className="text-[11px] font-medium text-amber-300">
                           {supp.defaultDosage}
                         </StyledText>
                       ) : null}
@@ -618,7 +628,7 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
 
           return (
             <StyledView className="flex-row justify-between items-center mt-5 mb-3">
-              <StyledText className="text-zinc-500 text-xs font-black tracking-[0.2em] uppercase">
+              <StyledText className="text-zinc-400 text-xs font-black tracking-[0.2em] uppercase">
                 {date.toLocaleDateString(undefined, {
                   weekday: 'short',
                   year: 'numeric',
@@ -631,7 +641,7 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
                   {weight !== undefined && (
                     <StyledView className="flex-row items-center bg-zinc-900 border border-zinc-800/80 px-2.5 py-1 rounded-xl gap-1">
                       <Scale color="#10b981" size={10} />
-                      <StyledText className="text-zinc-300 font-extrabold text-[10px]">
+                      <StyledText className="text-zinc-300 font-extrabold text-[11px]">
                         {weight} {weightUnit}
                       </StyledText>
                     </StyledView>
@@ -639,7 +649,7 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
                   {calories !== undefined && (
                     <StyledView className="flex-row items-center bg-zinc-900 border border-zinc-800/80 px-2.5 py-1 rounded-xl gap-1">
                       <Flame color="#ef4444" size={10} />
-                      <StyledText className="text-zinc-300 font-extrabold text-[10px]">
+                      <StyledText className="text-zinc-300 font-extrabold text-[11px]">
                         {calories}{' '}
                         {dataHook.tdeeConfig?.energyUnit === 'kj'
                           ? 'kJ'
@@ -662,7 +672,7 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
               className="bg-red-950/15 border border-red-900/20 rounded-2xl p-3 mb-3 mt-1">
               <StyledView className="flex-row items-center gap-1.5 mb-2">
                 <AlertTriangle color="#ef4444" size={10} />
-                <StyledText className="text-red-400 text-[10px] font-black tracking-[0.15em] uppercase">
+                <StyledText className="text-red-400 text-[11px] font-black tracking-[0.15em] uppercase">
                   Missed Supplements
                 </StyledText>
               </StyledView>
@@ -671,11 +681,11 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
                   <StyledView
                     key={supp.name}
                     className="bg-red-500/10 border border-red-500/20 px-2.5 py-0.5 rounded-lg flex-row items-center">
-                    <StyledText className="text-red-400 font-semibold text-[10px] tracking-wide">
+                    <StyledText className="text-red-400 font-semibold text-[11px] tracking-wide">
                       {supp.name}
                     </StyledText>
                     {supp.defaultDosage ? (
-                      <StyledText className="text-red-300 text-[9px] font-medium ml-1">
+                      <StyledText className="text-red-300 text-[11px] font-medium ml-1">
                         {supp.defaultDosage}
                       </StyledText>
                     ) : null}
@@ -697,16 +707,22 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
         }
         ListEmptyComponent={
           !isLoading && journalEntries.length === 0 ? (
-            <StyledText className="text-zinc-500 text-center font-semibold mt-16 text-sm">
-              No journal entries yet. Tap the + icon to add your first note!
-            </StyledText>
+            <StyledView className="mt-8 gap-4 p-4 rounded-2xl bg-zinc-900">
+              <StyledText className="text-white text-lg font-bold">
+                No journal entries yet
+              </StyledText>
+              <StyledText className="text-zinc-400">
+                Capture how training felt, a rest day or your supplements.
+              </StyledText>
+              <Action onPress={handleOpenAddEntry}>Add first note</Action>
+            </StyledView>
           ) : null
         }
       />
 
       {/* Edit/Add Modal */}
       <Modal
-        animationType="fade"
+        animationType={Platform.OS === 'web' ? 'none' : 'slide'}
         transparent={true}
         visible={editModal.visible}
         onRequestClose={handleEditClose}>
@@ -716,8 +732,8 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
           <StyledBlurView
             intensity={25}
             tint="dark"
-            className="flex-1 justify-center items-center px-4 bg-black/60">
-            <StyledView className="bg-zinc-900 border border-zinc-800 rounded-3xl w-full max-w-sm shadow-2xl max-h-[85%] overflow-hidden">
+            className="flex-1 justify-end items-center bg-black/60">
+            <StyledView className="bg-zinc-900 border border-zinc-800 rounded-t-2xl w-full max-w-md shadow-2xl max-h-[85%] overflow-hidden">
               <StyledText className="text-white text-xl font-black pt-6 px-6 pb-2 text-center">
                 {editModal.item ? 'Edit Note' : 'New Note'}
               </StyledText>
@@ -754,11 +770,11 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
                       <StyledView
                         key={index}
                         className="bg-violet-500/10 border border-violet-500/20 px-2 py-1 rounded-lg flex-row items-center">
-                        <StyledText className="text-violet-300 font-semibold text-[10px] tracking-wide">
+                        <StyledText className="text-violet-300 font-semibold text-[11px] tracking-wide">
                           {item.name}
                         </StyledText>
                         {item.dosage ? (
-                          <StyledText className="text-violet-300 text-[9px] font-medium ml-1">
+                          <StyledText className="text-violet-300 text-[11px] font-medium ml-1">
                             ({item.dosage})
                           </StyledText>
                         ) : null}
@@ -778,10 +794,11 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
                 )}
 
                 {/* Add Supplement Inputs */}
-                <StyledView className="flex-row gap-2 items-center mb-3">
-                  <StyledView className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl">
+                <StyledView className="gap-2 mb-3">
+                  <StyledView className="bg-zinc-950 border border-zinc-800 rounded-xl">
                     <StyledTextInput
-                      className="text-white px-3 py-2 font-medium text-xs"
+                      className="text-white px-3 py-3 font-medium text-sm"
+                      accessibilityLabel="Supplement name"
                       value={searchQuery}
                       onChangeText={(text) => {
                         setSearchQuery(text)
@@ -789,45 +806,54 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
                       }}
                       onFocus={() => setIsSearchFocused(true)}
                       onPressIn={() => setIsSearchFocused(true)}
-                      placeholder="Search/Add Supp..."
+                      placeholder="Search or add a supplement"
                       placeholderTextColor="#52525b"
                     />
                   </StyledView>
-                  <StyledView className="w-16 bg-zinc-950 border border-zinc-800 rounded-xl">
-                    <StyledTextInput
-                      className="text-white px-2 py-2 font-medium text-xs text-center"
-                      value={dosageQuery}
-                      onChangeText={setDosageQuery}
-                      placeholder="Dosage"
-                      placeholderTextColor="#52525b"
-                    />
-                  </StyledView>
-                  <StyledTouchableOpacity
-                    onPress={async () => {
-                      const name = searchQuery.trim()
-                      if (name) {
-                        const dosage = dosageQuery.trim() || undefined
-                        const newSupp = { name, dosage }
-                        setSupplementsList((prev) => [...prev, newSupp])
-                        await updatePopularSupplements([newSupp])
+                  {!!searchQuery.trim() && (
+                    <StyledView className="flex-row gap-2">
+                      <StyledView className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl">
+                        <StyledTextInput
+                          className="text-white px-3 py-3 font-medium text-sm"
+                          value={dosageQuery}
+                          onChangeText={setDosageQuery}
+                          placeholder="Dosage"
+                          placeholderTextColor="#52525b"
+                        />
+                      </StyledView>
+                      <StyledTouchableOpacity
+                        onPress={async () => {
+                          const name = searchQuery.trim()
+                          if (name) {
+                            const dosage = dosageQuery.trim() || undefined
+                            const newSupp = { name, dosage }
+                            setSupplementsList((prev) => [...prev, newSupp])
+                            await updatePopularSupplements([newSupp])
 
-                        setSearchQuery('')
-                        setDosageQuery('')
-                        setIsSearchFocused(false)
-                      }
-                    }}
-                    activeOpacity={0.7}
-                    testID="add-supplement-button"
-                    className="bg-violet-600/20 border border-violet-500/30 p-2 rounded-xl">
-                    <Plus color="#a78bfa" size={14} />
-                  </StyledTouchableOpacity>
+                            setSearchQuery('')
+                            setDosageQuery('')
+                            setIsSearchFocused(false)
+                          }
+                        }}
+                        activeOpacity={0.7}
+                        accessibilityLabel="Add supplement"
+                        accessibilityRole="button"
+                        testID="add-supplement-button"
+                        className="bg-indigo-600 px-4 rounded-xl flex-row items-center gap-1">
+                        <Plus color="white" size={16} />
+                        <StyledText className="text-white font-bold">
+                          Add
+                        </StyledText>
+                      </StyledTouchableOpacity>
+                    </StyledView>
+                  )}
                 </StyledView>
 
                 {/* Suggestions Box */}
                 {isSearchFocused && (
                   <StyledView className="bg-zinc-950 border border-zinc-800 p-2 rounded-xl mb-3">
                     <StyledView className="flex-row justify-between items-center mb-1.5 px-1 border-b border-zinc-900 pb-1">
-                      <StyledText className="text-zinc-500 text-[9px] font-black tracking-wider uppercase">
+                      <StyledText className="text-zinc-400 text-[11px] font-black tracking-wider uppercase">
                         {searchQuery.trim() === ''
                           ? 'Popular Supplements'
                           : 'Suggestions'}
@@ -839,13 +865,13 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
                             setIsSearchFocused(false)
                             setManageModalVisible(true)
                           }}>
-                          <StyledText className="text-indigo-400 text-[9px] font-bold">
+                          <StyledText className="text-indigo-400 text-[11px] font-bold">
                             Manage
                           </StyledText>
                         </StyledTouchableOpacity>
                         <StyledTouchableOpacity
                           onPress={() => setIsSearchFocused(false)}>
-                          <StyledText className="text-zinc-500 text-[9px] font-bold">
+                          <StyledText className="text-zinc-400 text-[11px] font-bold">
                             Close
                           </StyledText>
                         </StyledTouchableOpacity>
@@ -866,7 +892,7 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
 
                         if (filtered.length === 0) {
                           return (
-                            <StyledText className="text-zinc-555 text-[10px] italic px-1">
+                            <StyledText className="text-zinc-555 text-[11px] italic px-1">
                               No match. Tap &quot;+&quot; to add custom.
                             </StyledText>
                           )
@@ -883,10 +909,10 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
                                 setIsSearchFocused(false)
                               }}
                               className="mr-2">
-                              <StyledText className="text-zinc-300 text-[10px] font-semibold">
+                              <StyledText className="text-zinc-300 text-[11px] font-semibold">
                                 {supp.name}{' '}
                                 {supp.defaultDosage ? (
-                                  <StyledText className="text-zinc-500 font-normal">
+                                  <StyledText className="text-zinc-400 font-normal">
                                     ({supp.defaultDosage})
                                   </StyledText>
                                 ) : null}
@@ -916,7 +942,7 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
                 </StyledText>
                 {Platform.OS === 'ios' ? (
                   <StyledView className="flex-row justify-between items-center bg-zinc-950 border border-zinc-800 p-3 rounded-xl mb-4">
-                    <StyledText className="text-zinc-500 text-sm font-bold">
+                    <StyledText className="text-zinc-400 text-sm font-bold">
                       Select Date
                     </StyledText>
                     <DateTimePicker
@@ -1021,7 +1047,7 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
                     onPress={handleEditSave}
                     activeOpacity={0.7}
                     testID="journal-note-save-button"
-                    className="flex-1 bg-sky-600 py-3 rounded-xl items-center shadow-lg shadow-sky-600/15">
+                    className="flex-1 bg-indigo-600 py-3 rounded-xl items-center shadow-lg shadow-indigo-600/15">
                     <StyledText className="text-white font-bold text-sm">
                       Save
                     </StyledText>
@@ -1046,7 +1072,7 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
 
         {/* Manage Supplements Modal — nested inside edit modal for iOS */}
         <Modal
-          animationType="slide"
+          animationType={Platform.OS === 'web' ? 'none' : 'slide'}
           transparent={true}
           visible={manageModalVisible}
           onRequestClose={() => setManageModalVisible(false)}>
@@ -1066,7 +1092,7 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
                   <X color="#a1a1aa" size={16} />
                 </StyledTouchableOpacity>
               </StyledView>
-              <StyledText className="text-zinc-500 text-[10px] font-semibold px-6 mb-4">
+              <StyledText className="text-zinc-400 text-[11px] font-semibold px-6 mb-4">
                 Set a schedule to track daily intake. Tap a supplement to
                 configure.
               </StyledText>
@@ -1111,7 +1137,7 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
                           </StyledText>
                           <StyledView className="flex-row items-center gap-2 mt-0.5">
                             {supp.defaultDosage ? (
-                              <StyledText className="text-zinc-500 text-[10px] font-medium">
+                              <StyledText className="text-zinc-400 text-[11px] font-medium">
                                 {supp.defaultDosage}
                               </StyledText>
                             ) : null}
@@ -1130,7 +1156,7 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
                                 size={8}
                               />
                               <StyledText
-                                className={`text-[9px] font-bold ${
+                                className={`text-[11px] font-bold ${
                                   supp.schedule && supp.schedule !== 'none'
                                     ? 'text-indigo-400'
                                     : 'text-zinc-600'
@@ -1196,7 +1222,7 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
                           {/* Day picker for specific_days */}
                           {(supp.schedule ?? 'none') === 'specific_days' && (
                             <StyledView>
-                              <StyledText className="text-zinc-500 text-[9px] font-black tracking-wider uppercase mb-2">
+                              <StyledText className="text-zinc-400 text-[11px] font-black tracking-wider uppercase mb-2">
                                 Select Days
                               </StyledText>
                               <StyledView className="flex-row justify-between gap-1.5">
@@ -1236,7 +1262,7 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
                                         className={`text-xs font-black ${
                                           isSelected
                                             ? 'text-indigo-400'
-                                            : 'text-zinc-500'
+                                            : 'text-zinc-400'
                                         }`}>
                                         {label}
                                       </StyledText>

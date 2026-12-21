@@ -1,5 +1,5 @@
 import React from 'react'
-import { render } from '@testing-library/react-native'
+import { render, fireEvent, screen } from '@testing-library/react-native'
 import LastSessionPanel from '../LastSessionPanel'
 import type { LastSession } from '../../../utils/lastSession'
 import type { WorkoutSet, WeightUnit } from '../../../declarations'
@@ -64,6 +64,7 @@ describe('LastSessionPanel', () => {
     const utils = render(
       <LastSessionPanel session={session} currentSet={2} todayKey={TODAY} />,
     )
+    fireEvent.press(screen.getByTestId('last-session-toggle'))
 
     expect(utils.getByTestId('last-session-panel')).toBeTruthy()
     expect(utils.getByTestId('last-session-when').props.children).toBe(
@@ -78,6 +79,7 @@ describe('LastSessionPanel', () => {
     const utils = render(
       <LastSessionPanel session={session} currentSet={2} todayKey={TODAY} />,
     )
+    fireEvent.press(screen.getByTestId('last-session-toggle'))
 
     expect(selected(utils, 1)).toBe(false)
     expect(selected(utils, 2)).toBe(true)
@@ -88,6 +90,7 @@ describe('LastSessionPanel', () => {
     const utils = render(
       <LastSessionPanel session={session} currentSet={5} todayKey={TODAY} />,
     )
+    fireEvent.press(screen.getByTestId('last-session-toggle'))
 
     // Set 5 didn't exist last time — mark set 3 instead.
     expect(selected(utils, 3)).toBe(true)
@@ -105,6 +108,7 @@ describe('LastSessionPanel', () => {
         todayKey={TODAY}
       />,
     )
+    fireEvent.press(screen.getByTestId('last-session-toggle'))
 
     expect(getByText('4×12')).toBeTruthy()
     expect(getByText('· Standing')).toBeTruthy()
@@ -118,6 +122,7 @@ describe('LastSessionPanel', () => {
         todayKey={TODAY}
       />,
     )
+    fireEvent.press(screen.getByTestId('last-session-toggle'))
 
     expect(getByTestId('last-session-chip-1')).toBeTruthy()
   })
@@ -133,6 +138,7 @@ describe('LastSessionPanel', () => {
         todayKey={TODAY}
       />,
     )
+    fireEvent.press(screen.getByTestId('last-session-toggle'))
 
     expect(getByTestId('last-session-chip-1')).toBeTruthy()
     expect(queryByTestId('last-session-chip-2')).toBeNull()

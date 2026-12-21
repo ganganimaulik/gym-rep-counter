@@ -58,7 +58,7 @@ const getPhaseColor = (currentPhase: string) => {
     }
   }
   return {
-    text: 'text-zinc-500',
+    text: 'text-zinc-400',
     border: 'border-zinc-800',
     glow: 'bg-zinc-900/40',
     colorCode: '#3f3f46',
@@ -121,6 +121,10 @@ const MainDisplay: React.FC<MainDisplayProps> = ({
   return (
     <StyledView className="items-center py-2">
       <StyledTouchableOpacity
+        accessibilityRole={phase === 'Get Ready' ? 'button' : undefined}
+        accessibilityHint={
+          phase === 'Get Ready' ? 'Add five seconds' : undefined
+        }
         testID="main-display-pressable"
         onPress={handlePress}
         activeOpacity={phase === 'Get Ready' ? 0.7 : 1}>
@@ -159,7 +163,7 @@ const MainDisplay: React.FC<MainDisplayProps> = ({
                   animatedProps={animatedRepProps}
                   defaultValue={String(Math.round(currentRep.value))}
                 />
-                <StyledText className="text-zinc-500 text-xs font-black tracking-[0.15em] mt-1">
+                <StyledText className="text-zinc-400 text-xs font-black tracking-[0.15em] mt-1">
                   REP
                 </StyledText>
               </StyledView>
@@ -169,7 +173,7 @@ const MainDisplay: React.FC<MainDisplayProps> = ({
           {/* Bottom Badge: Set number */}
           {!!phase && phase !== 'Rest' && (
             <StyledView className="absolute bottom-8 flex-row items-center justify-center space-x-1">
-              <StyledText className="text-zinc-500 text-xs font-bold tracking-wider">
+              <StyledText className="text-zinc-400 text-xs font-bold tracking-wider">
                 SET
               </StyledText>
               <StyledAnimatedTextInput
@@ -186,7 +190,7 @@ const MainDisplay: React.FC<MainDisplayProps> = ({
       </StyledTouchableOpacity>
 
       {phase === 'Get Ready' && (
-        <StyledText className="text-zinc-500 text-[10px] font-bold tracking-wider mt-3 uppercase">
+        <StyledText className="text-zinc-400 text-[10px] font-bold tracking-wider mt-3 uppercase">
           Tap circle to add +5 seconds
         </StyledText>
       )}

@@ -233,6 +233,8 @@ describe('App — exercise ordering by completion', () => {
   const selectPushDay = async () => {
     const utils = render(<App />)
     fireEvent.press(utils.getByTestId('tab-workout'))
+    if (utils.queryByTestId('active-setup'))
+      fireEvent.press(utils.getByTestId('active-setup'))
     await waitFor(() => expect(utils.getByTestId('pick-w1')).toBeTruthy())
     await act(async () => {
       fireEvent.press(utils.getByTestId('pick-w1'))

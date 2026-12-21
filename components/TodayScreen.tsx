@@ -26,6 +26,7 @@ interface Props {
   user: User | null
   today: string
   workout: Workout | null
+  exerciseName?: string
   ready: boolean
   open: (
     tab: 'workout' | 'journal' | 'progress' | 'weekly' | 'settings',
@@ -37,6 +38,7 @@ export default function TodayScreen({
   user,
   today,
   workout,
+  exerciseName,
   ready,
   open,
 }: Props) {
@@ -122,6 +124,31 @@ export default function TodayScreen({
   const workoutCount = workout
     ? data.todaysCompletions.filter((s) => s.workoutId === workout.id).length
     : 0
+  const loggedLabel = `${workoutCount} ${workoutCount === 1 ? 'set' : 'sets'} logged`
+  const workoutCard = (
+    <Button
+      testID="today-workout"
+      accessibilityRole="button"
+      onPress={() => open('workout')}
+      className="bg-indigo-950 rounded-2xl flex-row p-4 items-center gap-3">
+      <Dumbbell size={22} color="#a5b4fc" />
+      <Box className="flex-1">
+        <Label className="text-white font-bold text-base">
+          {exerciseName
+            ? 'Resume workout · ' + workout?.name
+            : (workout?.name ?? 'Choose a workout')}
+        </Label>
+        <Label className="text-indigo-200 text-sm">
+          {exerciseName
+            ? `${exerciseName} · ${loggedLabel}`
+            : workout
+              ? `${workout.exercises.length} exercises · ${loggedLabel}`
+              : 'Open your routines and rep timer'}
+        </Label>
+      </Box>
+      <ArrowRight color="#a5b4fc" size={20} />
+    </Button>
+  )
   return (
     <Scroll
       className="flex-1"
@@ -150,7 +177,8 @@ export default function TodayScreen({
             <Settings size={22} color="#d4d4d8" />
           </Button>
         </Box>
-        <Box className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 gap-3">
+        {exerciseName && workoutCard}
+        <Box className="bg-zinc-900 border border-zinc-800 rounded-2xl p-3 gap-2">
           <Box className="flex-row items-center justify-between">
             <Label className="text-white font-bold text-lg">
               Daily check-in
@@ -244,6 +272,8 @@ export default function TodayScreen({
                   : 'Save one value now or both together.'}
           </Label>
         </Box>
+        {!exerciseName && workoutCard}
+        <TodaySupplements data={data} user={user} ready={ready} />
         <Button
           accessibilityRole="button"
           onPress={() => open('progress')}
@@ -334,25 +364,6 @@ export default function TodayScreen({
           </Label>
           <ArrowRight color="#a5b4fc" size={18} />
         </Button>
-        <Button
-          testID="today-workout"
-          accessibilityRole="button"
-          onPress={() => open('workout')}
-          className="bg-indigo-950 rounded-2xl flex-row p-4 items-center gap-3">
-          <Dumbbell size={22} color="#a5b4fc" />
-          <Box className="flex-1">
-            <Label className="text-white font-bold text-base">
-              {workout?.name ?? 'Choose a workout'}
-            </Label>
-            <Label className="text-indigo-200 text-sm">
-              {workout
-                ? `${workout.exercises.length} exercises · ${workoutCount} ${workoutCount === 1 ? 'set' : 'sets'} logged`
-                : 'Open your routines and rep timer'}
-            </Label>
-          </Box>
-          <ArrowRight color="#a5b4fc" size={20} />
-        </Button>
-        <TodaySupplements data={data} user={user} ready={ready} />
       </Box>
     </Scroll>
   )

@@ -174,19 +174,21 @@ const ExportDataModal: React.FC<ExportDataModalProps> = ({
       visible={visible}
       onRequestClose={onClose}>
       <StyledView className="flex-1 justify-end bg-black/70">
-        <StyledView className="bg-zinc-950 rounded-t-3xl border-t border-zinc-800 p-5 max-h-[85%]">
+        <StyledView className="w-full max-w-md mx-auto bg-zinc-950 rounded-t-2xl border-t border-zinc-800 p-5 max-h-[85%]">
           {/* Header */}
           <StyledView className="flex-row justify-between items-center pb-4 border-b border-zinc-900 mb-4">
             <StyledView className="flex-row items-center gap-2">
-              <Download color="#0ea5e9" size={22} />
+              <Download color="#a5b4fc" size={22} />
               <StyledText className="text-xl font-black text-white tracking-wide">
                 EXPORT DATA
               </StyledText>
             </StyledView>
             <StyledTouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Close export"
               testID="close-export-modal-button"
               onPress={onClose}
-              className="p-1 rounded-full bg-zinc-900 border border-zinc-800">
+              className="p-3 rounded-full bg-zinc-900 border border-zinc-800">
               <X color="#9ca3af" size={20} />
             </StyledTouchableOpacity>
           </StyledView>
@@ -220,12 +222,12 @@ const ExportDataModal: React.FC<ExportDataModalProps> = ({
                       }
                       className={`flex-1 py-3 px-3 rounded-xl border items-center justify-center ${
                         isActive
-                          ? 'bg-sky-600/20 border-sky-500'
+                          ? 'bg-indigo-600/20 border-indigo-500'
                           : 'bg-zinc-900 border-zinc-800'
                       }`}>
                       <StyledText
                         className={`text-xs font-bold ${
-                          isActive ? 'text-sky-400' : 'text-zinc-400'
+                          isActive ? 'text-indigo-400' : 'text-zinc-400'
                         }`}>
                         {opt.label}
                       </StyledText>
@@ -253,12 +255,12 @@ const ExportDataModal: React.FC<ExportDataModalProps> = ({
                       }
                       className={`flex-1 py-3 px-3 rounded-xl border items-center justify-center ${
                         isActive
-                          ? 'bg-sky-600/20 border-sky-500'
+                          ? 'bg-indigo-600/20 border-indigo-500'
                           : 'bg-zinc-900 border-zinc-800'
                       }`}>
                       <StyledText
                         className={`text-xs font-bold ${
-                          isActive ? 'text-sky-400' : 'text-zinc-400'
+                          isActive ? 'text-indigo-400' : 'text-zinc-400'
                         }`}>
                         {opt.label}
                       </StyledText>
@@ -276,7 +278,7 @@ const ExportDataModal: React.FC<ExportDataModalProps> = ({
                 </StyledText>
                 <StyledView className="flex-row items-center space-x-3">
                   <StyledView className="flex-1">
-                    <StyledText className="text-zinc-500 text-[10px] uppercase font-bold mb-1">
+                    <StyledText className="text-zinc-400 text-[10px] uppercase font-bold mb-1">
                       Start Date
                     </StyledText>
                     <StyledTouchableOpacity
@@ -314,7 +316,7 @@ const ExportDataModal: React.FC<ExportDataModalProps> = ({
                   </StyledView>
 
                   <StyledView className="flex-1">
-                    <StyledText className="text-zinc-500 text-[10px] uppercase font-bold mb-1">
+                    <StyledText className="text-zinc-400 text-[10px] uppercase font-bold mb-1">
                       End Date
                     </StyledText>
                     <StyledTouchableOpacity
@@ -363,7 +365,7 @@ const ExportDataModal: React.FC<ExportDataModalProps> = ({
                   Journal Entries & Notes
                 </StyledText>
                 <StyledText
-                  className="text-sky-400 text-xs font-bold"
+                  className="text-indigo-400 text-xs font-bold"
                   testID="summary-count-journal">
                   {filteredData.journalEntries.length} items
                 </StyledText>
@@ -411,7 +413,7 @@ const ExportDataModal: React.FC<ExportDataModalProps> = ({
               className={`flex-row items-center justify-center py-4 px-5 rounded-2xl border shadow-lg mt-3 mb-6 mx-1 ${
                 isCopied
                   ? 'bg-emerald-500/20 border-emerald-500/50'
-                  : 'bg-sky-500/20 border-sky-500/50'
+                  : 'bg-indigo-500/20 border-indigo-500/50'
               }`}>
               {isCopied ? (
                 <StyledView className="flex-row items-center justify-center gap-2">
@@ -423,7 +425,7 @@ const ExportDataModal: React.FC<ExportDataModalProps> = ({
               ) : (
                 <StyledView className="flex-row items-center justify-center gap-2">
                   <Copy color="#38bdf8" size={18} />
-                  <StyledText className="text-sky-400 font-black text-sm tracking-wider uppercase">
+                  <StyledText className="text-indigo-400 font-black text-sm tracking-wider uppercase">
                     COPY DATA TO CLIPBOARD
                   </StyledText>
                 </StyledView>

@@ -1,3 +1,4 @@
+import Action from './Action'
 import React, { useState } from 'react'
 import {
   View,
@@ -42,7 +43,11 @@ const StyledTextInput = styled(TextInput)
 const StyledTouchableOpacity = styled(TouchableOpacity)
 const StyledScrollView = styled(ScrollView)
 
-interface WorkoutManagementModalProps {
+interface RoutineActions {
+  onStart?: (id: string) => void
+  timerActive?: boolean
+}
+interface WorkoutManagementModalProps extends RoutineActions {
   visible: boolean
   onClose: () => void
   workouts: Workout[]
@@ -58,7 +63,7 @@ interface EditExerciseState {
   exercise: Exercise | null
 }
 
-interface WorkoutItemProps {
+interface WorkoutItemProps extends RoutineActions {
   workout: Workout
   addExercise: (
     workoutId: string,
@@ -78,12 +83,25 @@ interface WorkoutItemProps {
 const WorkoutItem: React.FC<WorkoutItemProps> = React.memo(
   ({
     workout,
+    onStart,
+    timerActive,
     addExercise,
     deleteExercise,
     updateExerciseOrder,
     openEditModal,
     deleteWorkout,
   }) => {
+    const [expanded, setExpanded] = useState(
+      !onStart || workout.exercises.length === 0,
+    )
+    function move(id: string, offset: number) {
+      const ordered = [...workout.exercises]
+      const from = ordered.findIndex((ex) => ex.id === id)
+      const to = from + offset
+      if (from < 0 || to < 0 || to >= ordered.length) return
+      ordered.splice(to, 0, ...ordered.splice(from, 1))
+      updateExerciseOrder(workout.id, ordered)
+    }
     const [exerciseName, setExerciseName] = useState('')
     const [sets, setSets] = useState('3')
     const [reps, setReps] = useState('12')
@@ -104,109 +122,166 @@ const WorkoutItem: React.FC<WorkoutItemProps> = React.memo(
       isActive,
       getIndex,
     }: RenderItemParams<Exercise>) => (
-      <StyledTouchableOpacity
-        onPress={() => openEditModal(workout.id, ex)}
-        onLongPress={drag}
-        disabled={isActive}
-        activeOpacity={0.7}
+      <StyledView
         className={`flex-row items-center justify-between bg-zinc-800/80 border border-zinc-800/40 p-3 rounded-xl mb-2 ${
           isActive ? 'bg-zinc-700/80 border-indigo-500' : ''
         }`}>
-        <StyledView className="flex-row items-center flex-1">
+        <StyledTouchableOpacity
+          className="flex-row items-center flex-1"
+          accessibilityRole="button"
+          accessibilityLabel={'Edit ' + ex.name}
+          onPress={() => openEditModal(workout.id, ex)}
+          onLongPress={drag}
+          disabled={isActive}
+          activeOpacity={0.7}>
           <StyledView className="mr-2.5">
             <GripVertical color="#71717a" size={16} />
           </StyledView>
-          <StyledText className="text-sm font-semibold text-white flex-1">
-            {getIndex()! + 1}. {ex.name}
-          </StyledText>
-        </StyledView>
-        <StyledView className="mx-3 items-end">
-          <StyledText className="text-xs text-zinc-500 font-bold uppercase tracking-wider">
-            {ex.sets} sets × {ex.reps} reps
-          </StyledText>
-          {!!describeTimingOverrides(ex) && (
-            <StyledView className="flex-row items-center mt-0.5">
-              <Timer color="#818cf8" size={10} />
-              <StyledText className="text-[10px] text-indigo-400 font-bold ml-1">
-                {describeTimingOverrides(ex)}
-              </StyledText>
-            </StyledView>
-          )}
-        </StyledView>
+          <StyledView className="flex-1">
+            <StyledText className="text-sm font-semibold text-white">
+              {getIndex()! + 1}. {ex.name}
+            </StyledText>
+
+            <StyledText className="text-xs text-zinc-400 font-semibold">
+              {ex.sets} sets × {ex.reps} reps
+            </StyledText>
+            {!!describeTimingOverrides(ex) && (
+              <StyledView className="flex-row items-center mt-0.5">
+                <Timer color="#818cf8" size={10} />
+                <StyledText className="text-[10px] text-indigo-400 font-bold ml-1">
+                  {describeTimingOverrides(ex)}
+                </StyledText>
+              </StyledView>
+            )}
+          </StyledView>
+        </StyledTouchableOpacity>
+        {[-1, 1].map((dir) => (
+          <StyledTouchableOpacity
+            key={dir}
+            accessibilityRole="button"
+            accessibilityLabel={`Move ${ex.name} ${dir === 1 ? 'down' : 'up'}`}
+            disabled={
+              dir === 1
+                ? getIndex() === workout.exercises.length - 1
+                : getIndex() === 0
+            }
+            onPress={() => move(ex.id, dir)}
+            className="w-10 h-11 justify-center items-center">
+            <StyledText
+              className={`text-lg ${(dir === 1 ? getIndex() === workout.exercises.length - 1 : getIndex() === 0) ? 'text-zinc-600' : 'text-indigo-300'}`}>
+              {dir === 1 ? '↓' : '↑'}
+            </StyledText>
+          </StyledTouchableOpacity>
+        ))}
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={'Remove ' + ex.name}
           testID="delete-exercise-button"
           onPress={() => deleteExercise(workout.id, ex.id)}
-          style={{ padding: 4 }}>
+          style={{ padding: 10 }}>
           <X color="#f87171" size={16} />
         </Pressable>
-      </StyledTouchableOpacity>
+      </StyledView>
     )
 
     return (
       <StyledView className="bg-zinc-900 border border-zinc-800/80 rounded-2xl p-4 mb-4 shadow-xl">
         <StyledView className="flex-row justify-between items-center mb-3">
-          <StyledText className="text-lg font-black text-white">
-            {workout.name}
-          </StyledText>
-          <StyledTouchableOpacity
-            testID="delete-workout-button"
-            onPress={() => deleteWorkout(workout.id)}
-            activeOpacity={0.7}
-            className="p-1 bg-red-950/20 border border-red-900/30 rounded-lg">
-            <Trash2 color="#ef4444" size={18} />
-          </StyledTouchableOpacity>
-        </StyledView>
-
-        {workout.exercises.length > 0 ? (
-          <DraggableFlatList
-            data={workout.exercises}
-            renderItem={renderExercise}
-            keyExtractor={(item) => item.id}
-            onDragEnd={({ data }) => updateExerciseOrder(workout.id, data)}
-            scrollEnabled={false}
-          />
-        ) : (
-          <StyledText className="text-zinc-500 text-xs italic mb-2">
-            No exercises added yet.
-          </StyledText>
-        )}
-
-        <StyledView className="pt-3 mt-3 border-t border-zinc-800/60">
-          <StyledView className="flex-row gap-2">
-            <StyledTextInput
-              placeholder="Exercise name"
-              placeholderTextColor="#52525b"
-              className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl p-2.5 text-sm text-white font-medium"
-              value={exerciseName}
-              onChangeText={setExerciseName}
-            />
-            <StyledTextInput
-              placeholder="Sets"
-              placeholderTextColor="#52525b"
-              className="w-14 bg-zinc-950 border border-zinc-800 rounded-xl p-2.5 text-sm text-white text-center font-bold"
-              keyboardType="number-pad"
-              value={sets}
-              onChangeText={setSets}
-            />
-            <StyledTextInput
-              placeholder="Reps"
-              placeholderTextColor="#52525b"
-              className="w-14 bg-zinc-950 border border-zinc-800 rounded-xl p-2.5 text-sm text-white text-center font-bold"
-              keyboardType="number-pad"
-              value={reps}
-              onChangeText={setReps}
-            />
-          </StyledView>
-          <StyledTouchableOpacity
-            onPress={handleAddExercise}
-            activeOpacity={0.7}
-            className="mt-3 bg-emerald-600 rounded-xl py-2.5 flex-row items-center justify-center space-x-1 shadow-md shadow-emerald-600/10">
-            <Plus color="white" size={16} />
-            <StyledText className="text-xs font-black text-white uppercase tracking-wider">
-              Add Exercise
+          <StyledView className="flex-1">
+            <StyledText className="text-lg font-black text-white">
+              {workout.name}
             </StyledText>
-          </StyledTouchableOpacity>
+            <StyledText className="text-zinc-400 text-sm">
+              {workout.exercises.length} exercises ·{' '}
+              {workout.exercises.reduce((n, e) => n + e.sets, 0)} sets
+            </StyledText>
+          </StyledView>
+          {expanded && (
+            <StyledTouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={'Delete ' + workout.name}
+              testID="delete-workout-button"
+              onPress={() => deleteWorkout(workout.id)}
+              activeOpacity={0.7}
+              className="p-3 bg-red-950/20 border border-red-900/30 rounded-lg">
+              <Trash2 color="#ef4444" size={18} />
+            </StyledTouchableOpacity>
+          )}
         </StyledView>
+        {onStart && (
+          <StyledView className="flex-row items-center gap-2">
+            <StyledView className="flex-1">
+              <Action
+                secondary
+                testID={'edit-routine-' + workout.id}
+                accessibilityState={{ expanded }}
+                onPress={() => setExpanded(!expanded)}>
+                {expanded ? 'Done' : 'Edit'}
+              </Action>
+            </StyledView>
+            <StyledView className="flex-1">
+              <Action
+                disabled={timerActive || !workout.exercises.length}
+                onPress={() => onStart(workout.id)}>
+                Start
+              </Action>
+            </StyledView>
+          </StyledView>
+        )}
+        {expanded && (
+          <StyledView className="mt-3">
+            {workout.exercises.length > 0 ? (
+              <DraggableFlatList
+                data={workout.exercises}
+                renderItem={renderExercise}
+                keyExtractor={(item) => item.id}
+                onDragEnd={({ data }) => updateExerciseOrder(workout.id, data)}
+                scrollEnabled={false}
+              />
+            ) : (
+              <StyledText className="text-zinc-400 text-xs italic mb-2">
+                No exercises added yet.
+              </StyledText>
+            )}
+
+            <StyledView className="pt-3 mt-3 border-t border-zinc-800/60">
+              <StyledView className="flex-row gap-2">
+                <StyledTextInput
+                  placeholder="Exercise name"
+                  placeholderTextColor="#52525b"
+                  className="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl p-2.5 text-sm text-white font-medium"
+                  value={exerciseName}
+                  onChangeText={setExerciseName}
+                />
+                <StyledTextInput
+                  placeholder="Sets"
+                  placeholderTextColor="#52525b"
+                  className="w-14 bg-zinc-950 border border-zinc-800 rounded-xl p-2.5 text-sm text-white text-center font-bold"
+                  keyboardType="number-pad"
+                  value={sets}
+                  onChangeText={setSets}
+                />
+                <StyledTextInput
+                  placeholder="Reps"
+                  placeholderTextColor="#52525b"
+                  className="w-14 bg-zinc-950 border border-zinc-800 rounded-xl p-2.5 text-sm text-white text-center font-bold"
+                  keyboardType="number-pad"
+                  value={reps}
+                  onChangeText={setReps}
+                />
+              </StyledView>
+              <StyledTouchableOpacity
+                onPress={handleAddExercise}
+                activeOpacity={0.7}
+                className="mt-3 bg-indigo-600 rounded-xl py-2.5 flex-row items-center justify-center space-x-1 shadow-md shadow-indigo-600/10">
+                <Plus color="white" size={16} />
+                <StyledText className="text-xs font-black text-white uppercase tracking-wider">
+                  Add Exercise
+                </StyledText>
+              </StyledTouchableOpacity>
+            </StyledView>
+          </StyledView>
+        )}
       </StyledView>
     )
   },
@@ -231,6 +306,8 @@ const timingDraftsFrom = (exercise: Exercise): TimingDrafts =>
 
 const WorkoutManagementModal: React.FC<WorkoutManagementModalProps> = ({
   visible,
+  onStart,
+  timerActive,
   workouts,
   setWorkouts,
   settings,
@@ -445,7 +522,7 @@ const WorkoutManagementModal: React.FC<WorkoutManagementModalProps> = ({
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <StyledView className="flex-1 bg-zinc-950 p-4">
+      <StyledView className="flex-1 bg-zinc-950 p-4 w-full max-w-md mx-auto">
         {/* Header */}
         <StyledView className="flex-row justify-between items-center pb-3 border-b border-zinc-900 mb-4">
           <StyledText className="text-2xl font-black text-white">
@@ -469,7 +546,7 @@ const WorkoutManagementModal: React.FC<WorkoutManagementModalProps> = ({
             <StyledTouchableOpacity
               onPress={addWorkout}
               activeOpacity={0.7}
-              className="px-4 bg-purple-600 rounded-xl flex-row items-center justify-center space-x-1 shadow-md shadow-purple-600/15">
+              className="px-4 bg-indigo-600 rounded-xl flex-row items-center justify-center space-x-1 shadow-md shadow-indigo-600/15">
               <Plus color="white" size={18} />
               <StyledText className="text-xs font-black text-white uppercase tracking-wider">
                 Create
@@ -478,12 +555,19 @@ const WorkoutManagementModal: React.FC<WorkoutManagementModalProps> = ({
           </StyledView>
         </StyledView>
 
+        {timerActive && (
+          <StyledText className="mb-3 text-amber-400">
+            Finish your set or rest before starting another routine.
+          </StyledText>
+        )}
         {/* Routines List */}
         <FlatList
           data={workouts}
           renderItem={({ item }) => (
             <WorkoutItem
               workout={item}
+              onStart={onStart}
+              timerActive={timerActive}
               addExercise={addExercise}
               deleteExercise={deleteExercise}
               updateExerciseOrder={updateExerciseOrder}
@@ -515,7 +599,7 @@ const WorkoutManagementModal: React.FC<WorkoutManagementModalProps> = ({
                     Edit Exercise
                   </StyledText>
                   {editExercise.exercise && (
-                    <StyledText className="text-zinc-500 text-xs font-bold text-center mb-4 uppercase tracking-wider">
+                    <StyledText className="text-zinc-400 text-xs font-bold text-center mb-4 uppercase tracking-wider">
                       {editExercise.exercise.name}
                     </StyledText>
                   )}
@@ -576,7 +660,7 @@ const WorkoutManagementModal: React.FC<WorkoutManagementModalProps> = ({
                           className={`text-xs font-black uppercase tracking-wider ${
                             editWeightUnit === unit
                               ? 'text-white'
-                              : 'text-zinc-500'
+                              : 'text-zinc-400'
                           }`}>
                           {unit}
                         </StyledText>
@@ -681,7 +765,7 @@ const WorkoutManagementModal: React.FC<WorkoutManagementModalProps> = ({
                         Timing For This Exercise
                       </StyledText>
                     </StyledView>
-                    <StyledText className="text-zinc-500 text-[11px] mb-3 leading-snug">
+                    <StyledText className="text-zinc-400 text-[11px] mb-3 leading-snug">
                       Leave blank to use your global setting (shown greyed out).
                     </StyledText>
 

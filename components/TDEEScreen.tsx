@@ -4,7 +4,6 @@ import {
   View,
   Text,
   ScrollView,
-  Dimensions,
   TouchableOpacity,
   TextInput,
   Keyboard,
@@ -27,7 +26,7 @@ import {
   Activity,
   Pencil,
 } from 'lucide-react-native'
-import { LineChart } from 'react-native-chart-kit'
+import ResponsiveChart from './ResponsiveChart'
 import { Picker } from '@react-native-picker/picker'
 
 import type { User as FirebaseUser } from 'firebase/auth'
@@ -60,8 +59,6 @@ interface TDEEScreenProps {
   onLogPress?: () => void
   onEditLogPress?: (group: HealthLogGroup) => void
 }
-
-const screenWidth = Dimensions.get('window').width - 32
 
 const tdeeChartConfig = {
   backgroundGradientFrom: '#18181b',
@@ -126,11 +123,11 @@ const HistoryPager: React.FC<HistoryPagerProps> = ({
           isNewest ? 'opacity-30' : ''
         }`}>
         <ChevronLeft color="#a1a1aa" size={14} />
-        <StyledText className="text-zinc-400 text-[10px] font-black uppercase tracking-wider ml-1">
+        <StyledText className="text-zinc-400 text-xs font-black uppercase tracking-wider ml-1">
           Newer
         </StyledText>
       </StyledTouchableOpacity>
-      <StyledText className="text-zinc-500 text-[10px] font-bold">
+      <StyledText className="text-zinc-400 text-xs font-bold">
         {`${page * pageSize + 1}–${page * pageSize + shownCount} of ${total} ${noun}`}
       </StyledText>
       <StyledTouchableOpacity
@@ -141,7 +138,7 @@ const HistoryPager: React.FC<HistoryPagerProps> = ({
         className={`flex-row items-center py-1.5 pl-2 ${
           isOldest ? 'opacity-30' : ''
         }`}>
-        <StyledText className="text-zinc-400 text-[10px] font-black uppercase tracking-wider mr-1">
+        <StyledText className="text-zinc-400 text-xs font-black uppercase tracking-wider mr-1">
           Older
         </StyledText>
         <ChevronRight color="#a1a1aa" size={14} />
@@ -513,8 +510,8 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
       showsVerticalScrollIndicator={false}
       contentContainerStyle={{
         paddingBottom: 80,
-        paddingHorizontal: 16,
-        paddingTop: 8,
+        paddingHorizontal: 0,
+        paddingTop: 4,
       }}
       keyboardShouldPersistTaps="handled">
       {/* ─── Setup Card ─── */}
@@ -527,9 +524,9 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
             </StyledText>
           </StyledView>
 
-          <StyledText className="text-zinc-500 text-xs font-bold mb-4">
-            Select your preferred units to get started. Your TDEE will be
-            calculated adaptively from your daily weight and calorie logs.
+          <StyledText className="text-zinc-400 text-xs font-bold mb-4">
+            TDEE estimates your daily maintenance calories from your weight and
+            food logs. Choose your units to get started.
           </StyledText>
 
           <StyledText className="text-zinc-400 text-xs font-bold mb-1.5 uppercase tracking-wide">
@@ -568,7 +565,7 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
           <StyledTouchableOpacity
             onPress={handleStartTracking}
             activeOpacity={0.85}
-            className="bg-emerald-600 py-3 rounded-xl items-center shadow-lg">
+            className="bg-indigo-600 py-3 rounded-xl items-center shadow-lg">
             <StyledText className="text-white text-sm font-black uppercase tracking-wider">
               Start Tracking
             </StyledText>
@@ -593,7 +590,7 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
                 ? tdeeData.displayTDEE.toLocaleString()
                 : '—'}
             </StyledText>
-            <StyledText className="text-zinc-500 text-[10px] font-bold uppercase tracking-wider mt-1">
+            <StyledText className="text-zinc-400 text-xs font-bold uppercase tracking-wider mt-1">
               {energyLabel}/Day
             </StyledText>
           </StyledView>
@@ -644,7 +641,7 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
                   ? `${tdeeData.currentWeight.toFixed(1)}`
                   : '—'}
               </StyledText>
-              <StyledText className="text-zinc-500 text-[10px] font-bold uppercase tracking-wider mt-1">
+              <StyledText className="text-zinc-400 text-xs font-bold uppercase tracking-wider mt-1">
                 Current ({weightUnit})
               </StyledText>
             </StyledView>
@@ -664,7 +661,7 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
                   ? `${tdeeData.totalWeightChange > 0 ? '+' : ''}${tdeeData.totalWeightChange.toFixed(1)}`
                   : '—'}
               </StyledText>
-              <StyledText className="text-zinc-500 text-[10px] font-bold uppercase tracking-wider mt-1">
+              <StyledText className="text-zinc-400 text-xs font-bold uppercase tracking-wider mt-1">
                 Δ Weight ({weightUnit})
               </StyledText>
             </StyledView>
@@ -673,7 +670,7 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
               <StyledText className="text-indigo-400 text-lg font-black">
                 {tdeeData.weeksWithData}
               </StyledText>
-              <StyledText className="text-zinc-500 text-[10px] font-bold uppercase tracking-wider mt-1">
+              <StyledText className="text-zinc-400 text-xs font-bold uppercase tracking-wider mt-1">
                 Weeks
               </StyledText>
             </StyledView>
@@ -716,7 +713,7 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
           {/* Inputs Row */}
           <StyledView className="flex-row gap-3 mb-4">
             <StyledView className="flex-1">
-              <StyledText className="text-zinc-500 text-[10px] font-bold uppercase tracking-wider mb-1">
+              <StyledText className="text-zinc-400 text-xs font-bold uppercase tracking-wider mb-1">
                 Goal Weight ({weightUnit})
               </StyledText>
               <StyledTextInput
@@ -735,7 +732,7 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
             </StyledView>
 
             <StyledView className="flex-1">
-              <StyledText className="text-zinc-500 text-[10px] font-bold uppercase tracking-wider mb-1">
+              <StyledText className="text-zinc-400 text-xs font-bold uppercase tracking-wider mb-1">
                 Weekly Rate ({weightUnit}/wk)
               </StyledText>
               <StyledTextInput
@@ -756,7 +753,7 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
             testID="update-goal-button"
             onPress={handleSaveGoals}
             activeOpacity={0.85}
-            className="bg-orange-500 py-3 rounded-xl items-center shadow-lg mb-4">
+            className="bg-indigo-600 py-3 rounded-xl items-center shadow-lg mb-4">
             <StyledText className="text-white text-sm font-black uppercase tracking-wider">
               Update Goal
             </StyledText>
@@ -771,7 +768,7 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
 
               <StyledView className="space-y-2.5">
                 <StyledView className="flex-row justify-between items-center">
-                  <StyledText className="text-zinc-500 text-[10px] font-bold uppercase tracking-wider">
+                  <StyledText className="text-zinc-400 text-xs font-bold uppercase tracking-wider">
                     Goal Calories
                   </StyledText>
                   <StyledText className="text-white font-black text-sm">
@@ -781,7 +778,7 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
                 </StyledView>
 
                 <StyledView className="flex-row justify-between items-center border-t border-zinc-900/60 pt-2.5">
-                  <StyledText className="text-zinc-500 text-[10px] font-bold uppercase tracking-wider">
+                  <StyledText className="text-zinc-400 text-xs font-bold uppercase tracking-wider">
                     Daily Deficit/Surplus
                   </StyledText>
                   <StyledText
@@ -799,7 +796,7 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
 
                 {tdeeData.weeksToGoal !== null && (
                   <StyledView className="flex-row justify-between items-center border-t border-zinc-900/60 pt-2.5">
-                    <StyledText className="text-zinc-500 text-[10px] font-bold uppercase tracking-wider">
+                    <StyledText className="text-zinc-400 text-xs font-bold uppercase tracking-wider">
                       Weeks to Goal
                     </StyledText>
                     <StyledText className="text-white font-black text-sm">
@@ -810,7 +807,7 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
 
                 {tdeeData.goalDate !== null && (
                   <StyledView className="flex-row justify-between items-center border-t border-zinc-900/60 pt-2.5">
-                    <StyledText className="text-zinc-500 text-[10px] font-bold uppercase tracking-wider">
+                    <StyledText className="text-zinc-400 text-xs font-bold uppercase tracking-wider">
                       Estimated Date
                     </StyledText>
                     <StyledText className="text-white font-black text-sm">
@@ -827,7 +824,7 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
           ) : (
             <StyledView className="bg-zinc-950/30 border border-dashed border-zinc-800 rounded-xl p-4 items-center">
               <Info color="#52525b" size={20} />
-              <StyledText className="text-zinc-500 text-[11px] font-bold text-center mt-2 leading-4">
+              <StyledText className="text-zinc-400 text-[11px] font-bold text-center mt-2 leading-4">
                 Provide a Goal Weight and Weekly Rate to calculate your daily
                 calorie target and projections.
               </StyledText>
@@ -858,8 +855,8 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
                 activeChartTab === 'tdee' ? 'bg-zinc-800 shadow-sm' : ''
               }`}>
               <StyledText
-                className={`text-[10px] font-black uppercase tracking-wider ${
-                  activeChartTab === 'tdee' ? 'text-white' : 'text-zinc-500'
+                className={`text-xs font-black uppercase tracking-wider ${
+                  activeChartTab === 'tdee' ? 'text-white' : 'text-zinc-400'
                 }`}>
                 TDEE
               </StyledText>
@@ -872,8 +869,8 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
                 activeChartTab === 'weight' ? 'bg-zinc-800 shadow-sm' : ''
               }`}>
               <StyledText
-                className={`text-[10px] font-black uppercase tracking-wider ${
-                  activeChartTab === 'weight' ? 'text-white' : 'text-zinc-500'
+                className={`text-xs font-black uppercase tracking-wider ${
+                  activeChartTab === 'weight' ? 'text-white' : 'text-zinc-400'
                 }`}>
                 Weight
               </StyledText>
@@ -886,8 +883,8 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
                 activeChartTab === 'calories' ? 'bg-zinc-800 shadow-sm' : ''
               }`}>
               <StyledText
-                className={`text-[10px] font-black uppercase tracking-wider ${
-                  activeChartTab === 'calories' ? 'text-white' : 'text-zinc-500'
+                className={`text-xs font-black uppercase tracking-wider ${
+                  activeChartTab === 'calories' ? 'text-white' : 'text-zinc-400'
                 }`}>
                 Calories
               </StyledText>
@@ -916,10 +913,10 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
                         : ''
                     }`}>
                     <StyledText
-                      className={`text-[9px] font-black uppercase tracking-wider ${
+                      className={`text-xs font-black uppercase tracking-wider ${
                         timeframeWeekly === item.value
                           ? 'text-white'
-                          : 'text-zinc-500'
+                          : 'text-zinc-400'
                       }`}>
                       {item.label}
                     </StyledText>
@@ -944,10 +941,10 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
                         : ''
                     }`}>
                     <StyledText
-                      className={`text-[9px] font-black uppercase tracking-wider ${
+                      className={`text-xs font-black uppercase tracking-wider ${
                         timeframeDaily === item.value
                           ? 'text-white'
-                          : 'text-zinc-500'
+                          : 'text-zinc-400'
                       }`}>
                       {item.label}
                     </StyledText>
@@ -958,26 +955,23 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
           {/* Chart Body */}
           {activeChartTab === 'tdee' && (
             <StyledView>
-              <StyledText className="text-zinc-500 text-[10px] font-semibold mb-3">
+              <StyledText className="text-zinc-400 text-xs font-semibold mb-3">
                 Smoothed TDEE over time ({energyLabel}/day)
               </StyledText>
               {tdeeChartData.datasets[0].data.length >= 2 ? (
-                <LineChart
+                <ResponsiveChart
                   data={tdeeChartData}
-                  width={screenWidth - 20}
                   height={170}
                   chartConfig={tdeeChartConfig}
                   bezier
                   style={{
                     borderRadius: 12,
-                    marginLeft: -40,
-                    marginRight: -30,
                   }}
                 />
               ) : (
                 <StyledView className="h-[170] justify-center items-center border border-dashed border-zinc-800 rounded-xl py-6">
                   <TrendingUp color="#3f3f46" size={36} />
-                  <StyledText className="text-zinc-500 text-xs italic text-center mt-3 px-4">
+                  <StyledText className="text-zinc-400 text-xs italic text-center mt-3 px-4">
                     Need at least 2 weeks of calculation data in the selected
                     timeframe to display TDEE trend chart.
                   </StyledText>
@@ -988,13 +982,12 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
 
           {activeChartTab === 'weight' && (
             <StyledView>
-              <StyledText className="text-zinc-500 text-[10px] font-semibold mb-3">
+              <StyledText className="text-zinc-400 text-xs font-semibold mb-3">
                 Body weight over time ({weightUnit})
               </StyledText>
               {weightChartData.datasets[0].data.length >= 2 ? (
-                <LineChart
+                <ResponsiveChart
                   data={weightChartData}
-                  width={screenWidth - 20}
                   height={170}
                   chartConfig={{
                     backgroundGradientFrom: '#18181b',
@@ -1017,14 +1010,12 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
                   bezier
                   style={{
                     borderRadius: 12,
-                    marginLeft: -40,
-                    marginRight: -30,
                   }}
                 />
               ) : (
                 <StyledView className="h-[170] justify-center items-center border border-dashed border-zinc-800 rounded-xl py-6">
                   <Scale color="#3f3f46" size={36} />
-                  <StyledText className="text-zinc-500 text-xs italic text-center mt-3 px-4">
+                  <StyledText className="text-zinc-400 text-xs italic text-center mt-3 px-4">
                     Need at least 2 entries in the selected timeframe to display
                     weight progress chart.
                   </StyledText>
@@ -1035,13 +1026,12 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
 
           {activeChartTab === 'calories' && (
             <StyledView>
-              <StyledText className="text-zinc-500 text-[10px] font-semibold mb-3">
+              <StyledText className="text-zinc-400 text-xs font-semibold mb-3">
                 Daily caloric intake ({energyLabel})
               </StyledText>
               {calorieChartData.datasets[0].data.length >= 2 ? (
-                <LineChart
+                <ResponsiveChart
                   data={calorieChartData}
-                  width={screenWidth - 20}
                   height={170}
                   chartConfig={{
                     backgroundGradientFrom: '#18181b',
@@ -1064,14 +1054,12 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
                   bezier
                   style={{
                     borderRadius: 12,
-                    marginLeft: -40,
-                    marginRight: -30,
                   }}
                 />
               ) : (
                 <StyledView className="h-[170] justify-center items-center border border-dashed border-zinc-800 rounded-xl py-6">
                   <Activity color="#3f3f46" size={36} />
-                  <StyledText className="text-zinc-500 text-xs italic text-center mt-3 px-4">
+                  <StyledText className="text-zinc-400 text-xs italic text-center mt-3 px-4">
                     Need at least 2 entries in the selected timeframe to display
                     calorie progress chart.
                   </StyledText>
@@ -1104,8 +1092,8 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
                 activeHistoryTab === 'daily' ? 'bg-zinc-800 shadow-sm' : ''
               }`}>
               <StyledText
-                className={`text-[10px] font-black uppercase tracking-wider ${
-                  activeHistoryTab === 'daily' ? 'text-white' : 'text-zinc-500'
+                className={`text-xs font-black uppercase tracking-wider ${
+                  activeHistoryTab === 'daily' ? 'text-white' : 'text-zinc-400'
                 }`}>
                 Daily Logs
               </StyledText>
@@ -1118,8 +1106,8 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
                 activeHistoryTab === 'weekly' ? 'bg-zinc-800 shadow-sm' : ''
               }`}>
               <StyledText
-                className={`text-[10px] font-black uppercase tracking-wider ${
-                  activeHistoryTab === 'weekly' ? 'text-white' : 'text-zinc-500'
+                className={`text-xs font-black uppercase tracking-wider ${
+                  activeHistoryTab === 'weekly' ? 'text-white' : 'text-zinc-400'
                 }`}>
                 Weekly Average
               </StyledText>
@@ -1133,19 +1121,19 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
                 <StyledView>
                   {/* Header row */}
                   <StyledView className="flex-row py-2 border-b border-zinc-800">
-                    <StyledText className="flex-[2] text-zinc-500 text-[9px] font-bold uppercase tracking-wider">
+                    <StyledText className="flex-[2] text-zinc-400 text-xs font-bold uppercase tracking-wider">
                       Week
                     </StyledText>
-                    <StyledText className="flex-1 text-zinc-500 text-[9px] font-bold uppercase tracking-wider text-right">
+                    <StyledText className="flex-1 text-zinc-400 text-xs font-bold uppercase tracking-wider text-right">
                       Avg Wt
                     </StyledText>
-                    <StyledText className="flex-1 text-zinc-500 text-[9px] font-bold uppercase tracking-wider text-right">
+                    <StyledText className="flex-1 text-zinc-400 text-xs font-bold uppercase tracking-wider text-right">
                       Avg Cal
                     </StyledText>
-                    <StyledText className="flex-1 text-zinc-500 text-[9px] font-bold uppercase tracking-wider text-right">
+                    <StyledText className="flex-1 text-zinc-400 text-xs font-bold uppercase tracking-wider text-right">
                       Δ Wt
                     </StyledText>
-                    <StyledText className="flex-1 text-zinc-500 text-[9px] font-bold uppercase tracking-wider text-right">
+                    <StyledText className="flex-1 text-zinc-400 text-xs font-bold uppercase tracking-wider text-right">
                       TDEE
                     </StyledText>
                   </StyledView>
@@ -1168,7 +1156,7 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
                             ? 'border-b border-zinc-800/60'
                             : ''
                         }`}>
-                        <StyledText className="flex-[2] text-zinc-400 text-[10px] font-bold">
+                        <StyledText className="flex-[2] text-zinc-400 text-xs font-bold">
                           {formatWeekRange(week.weekStart, week.weekEnd)}
                         </StyledText>
                         <StyledText className="flex-1 text-white text-xs font-black text-right">
@@ -1208,7 +1196,7 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
                   />
                 </StyledView>
               ) : (
-                <StyledText className="text-zinc-500 text-xs italic text-center py-6">
+                <StyledText className="text-zinc-400 text-xs italic text-center py-6">
                   No weekly average data calculated yet. Log daily entries to
                   populate averages.
                 </StyledText>
@@ -1247,7 +1235,7 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
                         </StyledView>
                       </StyledView>
                       <StyledView className="flex-row items-center">
-                        <StyledText className="text-zinc-500 text-[10px] font-bold uppercase tracking-wider mr-3">
+                        <StyledText className="text-zinc-400 text-xs font-bold uppercase tracking-wider mr-3">
                           {group.date.toLocaleDateString(undefined, {
                             weekday: 'short',
                             month: 'short',
@@ -1271,7 +1259,7 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
                   />
                 </StyledView>
               ) : (
-                <StyledText className="text-zinc-500 text-xs italic text-center py-6">
+                <StyledText className="text-zinc-400 text-xs italic text-center py-6">
                   No daily stats logged yet. Tap &apos;Log Weight /
                   Calories&apos; to get started!
                 </StyledText>

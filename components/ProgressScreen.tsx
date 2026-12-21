@@ -4,7 +4,6 @@ import {
   Text,
   ScrollView,
   ActivityIndicator,
-  Dimensions,
   TouchableOpacity,
   TextInput,
   Modal,
@@ -15,7 +14,7 @@ import {
 } from 'react-native'
 import { styled } from 'nativewind'
 import { Flame, Trophy, TrendingUp, Trash2 } from 'lucide-react-native'
-import { LineChart } from 'react-native-chart-kit'
+import ResponsiveChart from './ResponsiveChart'
 import { Picker } from '@react-native-picker/picker'
 import DateTimePicker from '@react-native-community/datetimepicker'
 
@@ -34,13 +33,12 @@ const StyledTouchableOpacity = styled(TouchableOpacity)
 const StyledTextInput = styled(TextInput)
 
 interface ProgressScreenProps {
+  mode?: 'health' | 'workouts'
   visible: boolean
   onClose: () => void
   user: FirebaseUser | null
   dataHook: DataHook
 }
-
-const screenWidth = Dimensions.get('window').width - 32
 
 const chartConfig = {
   backgroundGradientFrom: '#18181b',
@@ -62,6 +60,7 @@ const chartConfig = {
 
 const ProgressScreen: React.FC<ProgressScreenProps> = ({
   visible,
+  mode: activeSubTab = 'health',
   user,
   dataHook,
 }) => {
@@ -88,10 +87,6 @@ const ProgressScreen: React.FC<ProgressScreenProps> = ({
     updateCalorieLog,
     deleteCalorieLog,
   } = dataHook
-
-  const [activeSubTab, setActiveSubTab] = useState<'workouts' | 'health'>(
-    'health',
-  )
 
   const [healthLogsByDate, setHealthLogsByDate] = useState<HealthLogGroup[]>([])
 
@@ -276,7 +271,7 @@ const ProgressScreen: React.FC<ProgressScreenProps> = ({
     setCalorieInput('')
   }
 
-  const formatDate = (date: Date): string => {
+  function formatDate(date: Date): string {
     return date.toLocaleDateString(undefined, {
       month: 'short',
       day: 'numeric',
@@ -293,35 +288,16 @@ const ProgressScreen: React.FC<ProgressScreenProps> = ({
     [weeklyVolume],
   )
 
-  const kgVolumeChartData = useMemo(
-    () => ({
-      labels: weeklyVolume.map((v) => v.label),
-      datasets: [
-        {
-          data:
-            weeklyVolume.length > 0
-              ? weeklyVolume.map((v) => v.kgVolume || 0)
-              : [0],
-        },
-      ],
-    }),
-    [weeklyVolume],
-  )
-
-  const platesVolumeChartData = useMemo(
-    () => ({
-      labels: weeklyVolume.map((v) => v.label),
-      datasets: [
-        {
-          data:
-            weeklyVolume.length > 0
-              ? weeklyVolume.map((v) => v.platesVolume || 0)
-              : [0],
-        },
-      ],
-    }),
-    [weeklyVolume],
-  )
+  const volumeCharts = useMemo(() => {
+    const labels = weeklyVolume.map((week, index) =>
+      index === weeklyVolume.length - 1 ? 'Now' : formatDate(week.startDate),
+    )
+    const chart = (key: 'kgVolume' | 'platesVolume') => ({
+      labels,
+      datasets: [{ data: weeklyVolume.map((week) => week[key] ?? 0) }],
+    })
+    return { kg: chart('kgVolume'), plates: chart('platesVolume') }
+  }, [weeklyVolume])
 
   const trendChartSeries = useMemo(
     () =>
@@ -352,49 +328,19 @@ const ProgressScreen: React.FC<ProgressScreenProps> = ({
   if (!visible) return null
 
   return (
-    <StyledView className="flex-1 bg-zinc-950 p-4">
+    <StyledView className="flex-1 bg-zinc-950 p-4 w-full max-w-md mx-auto">
       {/* Header */}
       <StyledView className="flex-row justify-between items-center pb-3 border-b border-zinc-900 mb-4">
         <StyledText className="text-2xl font-black text-white">
-          PROGRESS
+          {activeSubTab === 'workouts' ? 'Workout Trends' : 'Health & TDEE'}
         </StyledText>
-      </StyledView>
-
-      {/* Tab Switcher */}
-      <StyledView className="flex-row bg-zinc-900/60 border border-zinc-800/80 p-1 rounded-xl mb-4">
-        <StyledTouchableOpacity
-          onPress={() => setActiveSubTab('health')}
-          activeOpacity={0.8}
-          className={`flex-1 py-2 rounded-lg items-center ${
-            activeSubTab === 'health' ? 'bg-emerald-600 shadow-sm' : ''
-          }`}>
-          <StyledText
-            className={`text-xs font-black uppercase tracking-wider ${
-              activeSubTab === 'health' ? 'text-white' : 'text-zinc-400'
-            }`}>
-            Health & TDEE
-          </StyledText>
-        </StyledTouchableOpacity>
-        <StyledTouchableOpacity
-          onPress={() => setActiveSubTab('workouts')}
-          activeOpacity={0.8}
-          className={`flex-1 py-2 rounded-lg items-center ${
-            activeSubTab === 'workouts' ? 'bg-indigo-600 shadow-sm' : ''
-          }`}>
-          <StyledText
-            className={`text-xs font-black uppercase tracking-wider ${
-              activeSubTab === 'workouts' ? 'text-white' : 'text-zinc-400'
-            }`}>
-            Workout Trends
-          </StyledText>
-        </StyledTouchableOpacity>
       </StyledView>
 
       {activeSubTab === 'workouts' ? (
         isLoading ? (
           <StyledView className="flex-1 justify-center items-center mt-16">
             <ActivityIndicator size="large" color="#3b82f6" />
-            <StyledText className="text-zinc-500 text-sm font-bold mt-4 uppercase tracking-wider">
+            <StyledText className="text-zinc-400 text-sm font-bold mt-4 uppercase tracking-wider">
               Analyzing training logs...
             </StyledText>
           </StyledView>
@@ -424,7 +370,7 @@ const ProgressScreen: React.FC<ProgressScreenProps> = ({
                     className="text-orange-400 text-3xl font-black">
                     {streak.currentStreak}
                   </StyledText>
-                  <StyledText className="text-zinc-500 text-[10px] font-bold uppercase tracking-wider mt-1">
+                  <StyledText className="text-zinc-400 text-xs font-bold uppercase tracking-wider mt-1">
                     Current
                   </StyledText>
                 </StyledView>
@@ -434,7 +380,7 @@ const ProgressScreen: React.FC<ProgressScreenProps> = ({
                     className="text-indigo-400 text-3xl font-black">
                     {streak.longestStreak}
                   </StyledText>
-                  <StyledText className="text-zinc-500 text-[10px] font-bold uppercase tracking-wider mt-1">
+                  <StyledText className="text-zinc-400 text-xs font-bold uppercase tracking-wider mt-1">
                     Longest
                   </StyledText>
                 </StyledView>
@@ -444,87 +390,26 @@ const ProgressScreen: React.FC<ProgressScreenProps> = ({
                     className="text-emerald-400 text-3xl font-black">
                     {streak.currentWeekWorkouts}
                   </StyledText>
-                  <StyledText className="text-zinc-500 text-[10px] font-bold uppercase tracking-wider mt-1">
+                  <StyledText className="text-zinc-400 text-xs font-bold uppercase tracking-wider mt-1">
                     This Week
                   </StyledText>
                 </StyledView>
               </StyledView>
-              <StyledText className="text-zinc-500 text-[9px] font-bold text-center mt-3 uppercase tracking-wider">
+              <StyledText className="text-zinc-400 text-xs font-bold text-center mt-3 uppercase tracking-wider">
                 Workout 5+ days per week to maintain streak
               </StyledText>
             </StyledView>
-
-            {/* Weekly Volume Charts — one per weight unit in the history */}
-            {(hasKgVolume || hasPlatesVolume) && (
-              <StyledView className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 mb-4 shadow-xl">
-                <StyledView className="flex-row items-center mb-1">
-                  <TrendingUp color="#3b82f6" size={18} />
-                  <StyledText className="text-sm font-black text-zinc-400 ml-2 tracking-wider uppercase">
-                    Weekly Volume
-                  </StyledText>
-                </StyledView>
-                {hasKgVolume && (
-                  <>
-                    <StyledText className="text-zinc-500 text-[10px] font-semibold mb-3">
-                      Total weight × reps per week (kg)
-                    </StyledText>
-                    <LineChart
-                      data={kgVolumeChartData}
-                      width={screenWidth - 20}
-                      height={170}
-                      chartConfig={chartConfig}
-                      bezier
-                      style={{
-                        borderRadius: 12,
-                        marginLeft: -40,
-                        marginRight: -30,
-                      }}
-                    />
-                  </>
-                )}
-                {hasPlatesVolume && (
-                  <>
-                    <StyledText
-                      className={`text-zinc-500 text-[10px] font-semibold mb-3 ${
-                        hasKgVolume ? 'mt-4' : ''
-                      }`}>
-                      Total plates × reps per week (plates)
-                    </StyledText>
-                    <LineChart
-                      data={platesVolumeChartData}
-                      width={screenWidth - 20}
-                      height={170}
-                      chartConfig={{
-                        ...chartConfig,
-                        color: (opacity = 1) =>
-                          `rgba(245, 158, 11, ${opacity})`,
-                        propsForDots: {
-                          ...chartConfig.propsForDots,
-                          stroke: '#f59e0b',
-                        },
-                      }}
-                      bezier
-                      style={{
-                        borderRadius: 12,
-                        marginLeft: -40,
-                        marginRight: -30,
-                      }}
-                    />
-                  </>
-                )}
-              </StyledView>
-            )}
 
             {/* Personal Records */}
             <StyledView className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 mb-4 shadow-xl">
               <StyledView className="flex-row items-center mb-3">
                 <Trophy color="#fbbf24" size={18} fill="#fbbf24" />
-                <StyledText className="text-sm font-black text-zinc-400 ml-2 tracking-wider uppercase">
+                <StyledText className="text-lg font-bold text-white ml-2">
                   Personal Records
                 </StyledText>
               </StyledView>
               {prs.length === 0 ? (
-                <StyledText className="text-zinc-500 text-xs italic text-center py-4">
+                <StyledText className="text-zinc-400 text-xs italic text-center py-4">
                   Complete sets to establish your PRs!
                 </StyledText>
               ) : (
@@ -538,7 +423,7 @@ const ProgressScreen: React.FC<ProgressScreenProps> = ({
                   .map((group, _, groups) => (
                     <StyledView key={group.unit}>
                       {groups.length > 1 && (
-                        <StyledText className="text-zinc-600 text-[9px] font-black uppercase tracking-widest mt-2">
+                        <StyledText className="text-zinc-600 text-xs font-black uppercase tracking-widest mt-2">
                           {group.unit}
                         </StyledText>
                       )}
@@ -554,7 +439,7 @@ const ProgressScreen: React.FC<ProgressScreenProps> = ({
                             <StyledText className="text-white font-bold text-sm">
                               {pr.exerciseName}
                             </StyledText>
-                            <StyledText className="text-zinc-500 text-[9px] font-bold uppercase tracking-wider">
+                            <StyledText className="text-zinc-400 text-xs font-bold uppercase tracking-wider">
                               {formatDate(pr.date.toDate())}
                             </StyledText>
                           </StyledView>
@@ -562,7 +447,7 @@ const ProgressScreen: React.FC<ProgressScreenProps> = ({
                             <StyledText className="text-yellow-400 font-black text-base">
                               {pr.maxWeight} {pr.weightUnit ?? 'kg'}
                             </StyledText>
-                            <StyledText className="text-zinc-500 text-[10px] font-bold uppercase tracking-wider">
+                            <StyledText className="text-zinc-400 text-xs font-bold uppercase tracking-wider">
                               × {pr.repsAtMax} reps
                             </StyledText>
                           </StyledView>
@@ -572,6 +457,67 @@ const ProgressScreen: React.FC<ProgressScreenProps> = ({
                   ))
               )}
             </StyledView>
+
+            {/* Weekly Volume Charts — one per weight unit in the history */}
+            {(hasKgVolume || hasPlatesVolume) && (
+              <StyledView className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 mb-4 shadow-xl">
+                <StyledView className="flex-row items-center mb-1">
+                  <TrendingUp color="#3b82f6" size={18} />
+                  <StyledText className="text-sm font-black text-zinc-400 ml-2 tracking-wider uppercase">
+                    Weekly Volume
+                  </StyledText>
+                </StyledView>
+                <StyledText className="text-zinc-400 text-xs mb-3">
+                  Weeks starting on the dates shown. The open point is this week
+                  so far.
+                </StyledText>
+                {hasKgVolume && (
+                  <>
+                    <StyledText className="text-zinc-400 text-xs font-semibold mb-3">
+                      Total weight × reps per week (kg)
+                    </StyledText>
+                    <ResponsiveChart
+                      weekly
+                      data={volumeCharts.kg}
+                      height={170}
+                      chartConfig={chartConfig}
+                      bezier
+                      style={{
+                        borderRadius: 12,
+                      }}
+                    />
+                  </>
+                )}
+                {hasPlatesVolume && (
+                  <>
+                    <StyledText
+                      className={`text-zinc-400 text-xs font-semibold mb-3 ${
+                        hasKgVolume ? 'mt-4' : ''
+                      }`}>
+                      Total plates × reps per week (plates)
+                    </StyledText>
+                    <ResponsiveChart
+                      weekly
+                      data={volumeCharts.plates}
+                      height={170}
+                      chartConfig={{
+                        ...chartConfig,
+                        color: (opacity = 1) =>
+                          `rgba(245, 158, 11, ${opacity})`,
+                        propsForDots: {
+                          ...chartConfig.propsForDots,
+                          stroke: '#f59e0b',
+                        },
+                      }}
+                      bezier
+                      style={{
+                        borderRadius: 12,
+                      }}
+                    />
+                  </>
+                )}
+              </StyledView>
+            )}
 
             {/* Exercise Trends */}
             {exercises.length > 0 && (
@@ -598,13 +544,12 @@ const ProgressScreen: React.FC<ProgressScreenProps> = ({
                 {trendChartSeries.length > 0 ? (
                   trendChartSeries.map((series) => (
                     <StyledView key={series.weightUnit}>
-                      <StyledText className="text-zinc-500 text-[10px] font-semibold mb-3">
+                      <StyledText className="text-zinc-400 text-xs font-semibold mb-3">
                         Average weight trend (last 10 sessions,{' '}
                         {series.weightUnit})
                       </StyledText>
-                      <LineChart
+                      <ResponsiveChart
                         data={series.chartData}
-                        width={screenWidth - 20}
                         height={170}
                         chartConfig={{
                           ...chartConfig,
@@ -616,14 +561,12 @@ const ProgressScreen: React.FC<ProgressScreenProps> = ({
                         bezier
                         style={{
                           borderRadius: 12,
-                          marginLeft: -40,
-                          marginRight: -30,
                         }}
                       />
                     </StyledView>
                   ))
                 ) : (
-                  <StyledText className="text-zinc-500 text-xs italic text-center py-4">
+                  <StyledText className="text-zinc-400 text-xs italic text-center py-4">
                     Need more data to show trends for this exercise.
                   </StyledText>
                 )}
@@ -642,21 +585,25 @@ const ProgressScreen: React.FC<ProgressScreenProps> = ({
 
       {/* Log/Edit Modal */}
       <Modal
-        animationType="fade"
+        animationType={Platform.OS === 'web' ? 'none' : 'slide'}
         transparent={true}
         visible={healthModalVisible}
         onRequestClose={() => setHealthModalVisible(false)}>
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           style={{ flex: 1 }}>
-          <StyledView className="flex-1 justify-center items-center px-4 bg-black/60">
-            <StyledView className="bg-zinc-900 border border-zinc-800 p-6 rounded-3xl w-full max-w-sm shadow-2xl">
+          <StyledView className="flex-1 justify-end items-center bg-black/60">
+            <StyledScrollView
+              keyboardShouldPersistTaps="handled"
+              style={{ flexGrow: 0 }}
+              contentContainerStyle={{ padding: 20 }}
+              className="bg-zinc-900 border border-zinc-800 rounded-t-2xl w-full max-w-md shadow-2xl">
               <StyledText className="text-white text-xl font-black mb-1 text-center">
                 {editingWeightLog || editingCalorieLog
                   ? 'Edit Daily Stats'
                   : 'Log Daily Stats'}
               </StyledText>
-              <StyledText className="text-zinc-500 text-xs font-bold text-center mb-4 uppercase tracking-wider">
+              <StyledText className="text-zinc-400 text-xs font-bold text-center mb-4 uppercase tracking-wider">
                 Track your health progress
               </StyledText>
 
@@ -699,7 +646,7 @@ const ProgressScreen: React.FC<ProgressScreenProps> = ({
               </StyledText>
               {Platform.OS === 'ios' ? (
                 <StyledView className="flex-row justify-between items-center bg-zinc-950 border border-zinc-800 p-3 rounded-xl mb-4">
-                  <StyledText className="text-zinc-500 text-sm font-bold">
+                  <StyledText className="text-zinc-400 text-sm font-bold">
                     Select Date
                   </StyledText>
                   <DateTimePicker
@@ -782,7 +729,7 @@ const ProgressScreen: React.FC<ProgressScreenProps> = ({
                   </StyledText>
                 </StyledTouchableOpacity>
               )}
-            </StyledView>
+            </StyledScrollView>
           </StyledView>
         </KeyboardAvoidingView>
       </Modal>

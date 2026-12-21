@@ -41,7 +41,7 @@ const WorkoutPicker: React.FC<WorkoutPickerProps> = ({
     <>
       <StyledTouchableOpacity
         onPress={() => setModalVisible(true)}
-        className="w-full bg-gray-600 border border-gray-500 rounded-md p-3 flex-row justify-between items-center">
+        className="w-full bg-zinc-800 border border-zinc-700 rounded-xl p-3 flex-row justify-between items-center">
         <StyledText className="text-white text-base">
           {selectedWorkout ? selectedWorkout.name : 'Select a workout...'}
         </StyledText>
@@ -55,10 +55,20 @@ const WorkoutPicker: React.FC<WorkoutPickerProps> = ({
         onRequestClose={() => setModalVisible(false)}>
         <StyledSafeAreaView className="flex-1 justify-end bg-black/50">
           <StatusBar barStyle="light-content" />
-          <StyledView className="bg-gray-800 rounded-t-2xl p-4">
+          <StyledView className="w-full max-w-md mx-auto bg-zinc-900 rounded-t-2xl p-4">
             <StyledText className="text-lg font-bold text-white text-center mb-4">
               Select a Workout
             </StyledText>
+            {selectedWorkout && (
+              <StyledTouchableOpacity
+                accessibilityRole="button"
+                onPress={() => handleSelect(null)}
+                className="p-4">
+                <StyledText className="text-indigo-300 font-bold">
+                  Free timer
+                </StyledText>
+              </StyledTouchableOpacity>
+            )}
             <FlatList
               data={workouts}
               keyExtractor={(item) => item.id}
@@ -75,7 +85,7 @@ const WorkoutPicker: React.FC<WorkoutPickerProps> = ({
             />
             <StyledTouchableOpacity
               onPress={() => setModalVisible(false)}
-              className="mt-4 bg-red-600 rounded-lg p-3 items-center">
+              className="mt-4 bg-zinc-800 rounded-lg p-3 items-center">
               <StyledText className="text-white font-bold">Cancel</StyledText>
             </StyledTouchableOpacity>
           </StyledView>

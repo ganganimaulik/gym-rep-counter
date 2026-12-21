@@ -17,6 +17,7 @@ test.describe('Workout Screen Tests', () => {
     await page.click('text=Day 1 (Lower)')
 
     // Click rep number 5 in Rep Jumper to jump reps
+    await page.getByTestId('jump-toggle').click()
     const repButton = page
       .locator('[data-testid="rep-jumper-container"]')
       .locator('text=5')

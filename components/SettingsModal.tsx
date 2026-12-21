@@ -12,7 +12,8 @@ import {
 import { styled } from 'nativewind'
 import Slider from '@react-native-community/slider'
 import { GoogleSigninButton } from '@react-native-google-signin/google-signin'
-import { Check, Bell } from 'lucide-react-native'
+import Action from './Action'
+import { Bell } from 'lucide-react-native'
 import SyncStatus from './SyncStatus'
 import UserProfile from './layout/UserProfile'
 import { Settings } from '../hooks/useData'
@@ -31,6 +32,7 @@ const StyledScrollView = styled(ScrollView)
 interface SettingsModalProps {
   visible: boolean
   onClose: () => void
+  onDirtyChange?: (dirty: boolean) => void
   settings: Settings
   onSave: (settings: Settings) => void
   onGoogleButtonPress: () => void
@@ -42,6 +44,7 @@ interface SettingsModalProps {
 const SettingsModal: React.FC<SettingsModalProps> = ({
   visible,
   onClose,
+  onDirtyChange,
   settings,
   onSave,
   onGoogleButtonPress,
@@ -62,6 +65,15 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
     setLocalSettings(settings)
   }, [settings])
 
+  const dirty =
+    concentric !== String(settings.concentricSeconds) ||
+    eccentric !== String(settings.eccentricSeconds) ||
+    (Object.keys(localSettings) as (keyof Settings)[]).some(
+      (k) => localSettings[k] !== settings[k],
+    )
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
   const handleSave = () => {
     const next = {
       ...localSettings,
@@ -127,7 +139,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
   if (!visible) return null
 
   return (
-    <StyledView className="flex-1 bg-zinc-950 p-4">
+    <StyledView className="flex-1 bg-zinc-950 p-4 w-full max-w-md mx-auto">
       {/* Header */}
       <StyledView className="flex-row justify-between items-center pb-3 border-b border-zinc-900 mb-4">
         <StyledText className="text-2xl font-black text-white">
@@ -147,7 +159,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
         className="flex-1"
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingBottom: 60 }}>
+        contentContainerStyle={{ paddingBottom: 16 }}>
         <StyledView className="space-y-4">
           {/* User Profile Card */}
           {user ? (
@@ -160,7 +172,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                 Sync Account
               </StyledText>
               {DEMO_MODE ? (
-                <StyledText className="text-xs text-zinc-500 text-center">
+                <StyledText className="text-xs text-zinc-400 text-center">
                   Google sign-in is off in this demo. In the app it backs up
                   your workouts and logs and syncs them across your devices.
                 </StyledText>
@@ -249,9 +261,13 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
               Timer Intervals
             </StyledText>
 
+            <StyledText className="text-zinc-400 text-sm mb-3">
+              Choose how many final seconds of the Get Ready countdown are
+              spoken aloud.
+            </StyledText>
             <StyledView className="grid grid-cols-2 gap-4">
               <StyledView>
-                <StyledText className="text-xs font-bold text-zinc-500 uppercase tracking-wide">
+                <StyledText className="text-xs font-bold text-zinc-400 ">
                   Countdown (s)
                 </StyledText>
                 <StyledTextInput
@@ -268,8 +284,8 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
               </StyledView>
 
               <StyledView>
-                <StyledText className="text-xs font-bold text-zinc-500 uppercase tracking-wide">
-                  Announcement
+                <StyledText className="text-xs font-bold text-zinc-400 ">
+                  Speak final (s)
                 </StyledText>
                 <StyledTextInput
                   testID="setting-announcement"
@@ -288,7 +304,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
               </StyledView>
 
               <StyledView>
-                <StyledText className="text-xs font-bold text-zinc-500 uppercase tracking-wide">
+                <StyledText className="text-xs font-bold text-zinc-400 ">
                   Rest Timer (s)
                 </StyledText>
                 <StyledTextInput
@@ -305,7 +321,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
               </StyledView>
 
               <StyledView>
-                <StyledText className="text-xs font-bold text-zinc-500 uppercase tracking-wide">
+                <StyledText className="text-xs font-bold text-zinc-400 ">
                   Max Reps Limit
                 </StyledText>
                 <StyledTextInput
@@ -322,7 +338,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
               </StyledView>
 
               <StyledView>
-                <StyledText className="text-xs font-bold text-zinc-500 uppercase tracking-wide">
+                <StyledText className="text-xs font-bold text-zinc-400 ">
                   Max Sets Limit
                 </StyledText>
                 <StyledTextInput
@@ -339,7 +355,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
               </StyledView>
 
               <StyledView>
-                <StyledText className="text-xs font-bold text-zinc-500 uppercase tracking-wide">
+                <StyledText className="text-xs font-bold text-zinc-400 ">
                   Concentric (s)
                 </StyledText>
                 <StyledTextInput
@@ -354,7 +370,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
               </StyledView>
 
               <StyledView className="col-span-2">
-                <StyledText className="text-xs font-bold text-zinc-500 uppercase tracking-wide">
+                <StyledText className="text-xs font-bold text-zinc-400 ">
                   Eccentric Duration (s)
                 </StyledText>
                 <StyledTextInput
@@ -369,7 +385,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
               </StyledView>
 
               <StyledView className="col-span-2 flex-row justify-between items-center py-2.5 border-t border-zinc-800/40 mt-2">
-                <StyledText className="text-xs font-bold text-zinc-400 uppercase tracking-wide">
+                <StyledText className="text-xs font-bold text-zinc-400 ">
                   Eccentric Voice Count
                 </StyledText>
                 <StyledSwitch
@@ -425,7 +441,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                 <StyledText className="text-sm font-bold text-zinc-300">
                   Stat Update Reminders
                 </StyledText>
-                <StyledText className="text-xs text-zinc-500 mt-1">
+                <StyledText className="text-xs text-zinc-400 mt-1">
                   Remind me about weight after waking and missing stats before
                   bed. Stat reminders stop once both are logged. Journal and
                   supplement reminders are separate.
@@ -514,19 +530,16 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
               </StyledView>
             )}
           </StyledView>
-
-          {/* Action Save Button */}
-          <StyledTouchableOpacity
-            onPress={handleSave}
-            activeOpacity={0.8}
-            className="bg-indigo-600 rounded-2xl py-4 flex-row items-center justify-center space-x-2 shadow-lg shadow-indigo-600/20">
-            <Check color="white" size={20} strokeWidth={2.5} />
-            <StyledText className="text-white text-base font-black uppercase tracking-wider">
-              Save Changes
-            </StyledText>
-          </StyledTouchableOpacity>
         </StyledView>
       </StyledScrollView>
+      <StyledView className="pt-2 gap-2">
+        {dirty && (
+          <StyledText className="text-amber-400 text-center text-sm">
+            Unsaved changes
+          </StyledText>
+        )}
+        <Action onPress={handleSave}>Save Changes</Action>
+      </StyledView>
     </StyledView>
   )
 }

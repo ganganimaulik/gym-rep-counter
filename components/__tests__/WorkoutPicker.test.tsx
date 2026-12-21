@@ -13,6 +13,19 @@ describe('WorkoutPicker', () => {
   ]
   const mockOnValueChange = jest.fn()
 
+  it('returns to the free timer without choosing another routine', () => {
+    const ui = render(
+      <WorkoutPicker
+        workouts={mockWorkouts}
+        selectedValue="w1"
+        onValueChange={mockOnValueChange}
+      />,
+    )
+    fireEvent.press(ui.getByText('Push Day'))
+    fireEvent.press(ui.getByText('Free timer'))
+    expect(mockOnValueChange).toHaveBeenCalledWith(null)
+  })
+
   beforeEach(() => {
     jest.clearAllMocks()
   })

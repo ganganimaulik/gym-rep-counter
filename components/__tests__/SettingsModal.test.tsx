@@ -65,6 +65,30 @@ describe('SettingsModal', () => {
     jest.clearAllMocks()
   })
 
+  it('reports unsaved edits and clears the warning when the original value returns', () => {
+    const dirty = jest.fn()
+    const ui = render(
+      <SettingsModal
+        visible
+        settings={defaultSettings}
+        onClose={jest.fn()}
+        onDirtyChange={dirty}
+        onSave={mockOnSave}
+        onGoogleButtonPress={mockOnGoogleButtonPress}
+        user={null}
+        disconnectAccount={mockDisconnectAccount}
+        isSigningIn={false}
+      />,
+    )
+    const input = ui.getByTestId('setting-rest')
+    fireEvent.changeText(input, '55')
+    expect(dirty).toHaveBeenLastCalledWith(true)
+    expect(ui.getByText('Unsaved changes')).toBeTruthy()
+    fireEvent.changeText(input, '90')
+    expect(dirty).toHaveBeenLastCalledWith(false)
+    expect(ui.queryByText('Unsaved changes')).toBeNull()
+  })
+
   it('renders pre-filled settings values', () => {
     const { getByTestId } = render(
       <SettingsModal

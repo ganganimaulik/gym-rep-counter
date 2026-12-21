@@ -206,7 +206,7 @@ describe('App Component', () => {
     })
 
     // Switch to analytics/progress
-    const progressTabButton = getByText('Overview')
+    const progressTabButton = getByText('Trends')
     fireEvent.press(progressTabButton)
 
     await waitFor(() => {

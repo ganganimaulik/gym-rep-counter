@@ -67,6 +67,33 @@ describe('WorkoutManagementModal', () => {
     jest.clearAllMocks()
   })
 
+  test('starts a collapsed routine and offers accessible reorder actions in edit mode', () => {
+    const start = jest.fn()
+    const ui = render(
+      <WorkoutManagementModal
+        visible
+        onClose={mockOnClose}
+        workouts={mockWorkouts}
+        setWorkouts={mockSetWorkouts}
+        settings={mockSettings}
+        onStart={start}
+      />,
+    )
+    expect(ui.queryByText('1. Leg Press')).toBeNull()
+    fireEvent.press(ui.getByText('Start'))
+    expect(start).toHaveBeenCalledWith('w1')
+    fireEvent.press(ui.getByText('Edit'))
+    fireEvent.press(ui.getByLabelText('Move RDL up'))
+    expect(mockSetWorkouts).toHaveBeenCalledWith([
+      {
+        ...mockWorkouts[0],
+        exercises: [...mockWorkouts[0].exercises].reverse(),
+      },
+    ])
+    fireEvent.press(ui.getByText('Done'))
+    expect(ui.queryByTestId('delete-workout-button')).toBeNull()
+  })
+
   test('renders workout management modal and lists exercises', () => {
     const { getByText } = render(
       <WorkoutManagementModal

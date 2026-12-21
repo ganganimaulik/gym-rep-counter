@@ -13,6 +13,7 @@ configureReanimatedLogger({
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import {
   SafeAreaView,
+  Modal,
   View,
   Text,
   TouchableOpacity,
@@ -30,6 +31,9 @@ import {
   enableBackgroundExecution,
   disableBackgroundExecution,
 } from './utils/backgroundTimer'
+import Action from './components/Action'
+import Disclosure from './components/layout/Disclosure'
+import SessionBar from './components/layout/SessionBar'
 import EquipmentPicker from './components/layout/EquipmentPicker'
 import {
   emptyEquipment,
@@ -106,7 +110,7 @@ const tabs = [
 ] as const
 
 type Tab = (typeof tabs)[number]['screen']
-type Screen = Tab | 'settings' | 'routines' | 'history' | 'weekly'
+type Screen = Tab | 'health' | 'settings' | 'routines' | 'history' | 'weekly'
 
 const parentTab: Record<Screen, Tab> = {
   today: 'today',
@@ -115,6 +119,7 @@ const parentTab: Record<Screen, Tab> = {
   routines: 'workout',
   progress: 'progress',
   history: 'progress',
+  health: 'progress',
   weekly: 'progress',
   journal: 'journal',
 }
@@ -123,7 +128,8 @@ const workoutSections = [
   { screen: 'routines', label: 'Routines' },
 ] as const
 const progressSections = [
-  { screen: 'progress', label: 'Overview' },
+  { screen: 'progress', label: 'Trends' },
+  { screen: 'health', label: 'Health' },
   { screen: 'history', label: 'History' },
   { screen: 'weekly', label: 'Reports' },
 ] as const
@@ -132,6 +138,25 @@ const App: React.FC = () => {
   // UI State
   const [selectedTab, setCurrentTab] = useState<Screen>()
   const currentTab = selectedTab ?? 'today'
+  const lastProgressView = useRef<'health' | 'progress'>('progress')
+  useEffect(() => {
+    if (currentTab === 'health' || currentTab === 'progress')
+      lastProgressView.current = currentTab
+  }, [currentTab])
+  const [settingsDirty, setSettingsDirty] = useState(false)
+  const [destination, setDestination] = useState<Screen>()
+  const navigate = useCallback(
+    (next: Screen) => {
+      if (currentTab === 'settings' && settingsDirty) setDestination(next)
+      else setCurrentTab(next)
+    },
+    [currentTab, settingsDirty],
+  )
+  // Notification handlers stay subscribed while the settings form is edited.
+  const navigateRef = useRef(navigate)
+  useEffect(() => {
+    navigateRef.current = navigate
+  }, [navigate])
   const activeTab = parentTab[currentTab]
   const sections =
     activeTab === 'workout'
@@ -467,7 +492,7 @@ const App: React.FC = () => {
   useEffect(() => {
     const handleUrl = (url: string | null) => {
       if (url?.startsWith('repcounterapp://workout')) {
-        setCurrentTab('workout')
+        navigateRef.current('workout')
       }
     }
     Linking.getInitialURL()
@@ -481,7 +506,7 @@ const App: React.FC = () => {
 
   useEffect(() => {
     if (Platform.OS === 'web') return
-    return listenForStatReminders(() => setCurrentTab('today'))
+    return listenForStatReminders(() => navigateRef.current('today'))
   }, [])
 
   // Health logs roll over at local midnight. The journal uses Quiet End.
@@ -626,7 +651,7 @@ const App: React.FC = () => {
     !isRunning &&
     !addSetModalVisible
   const [reportOrigin, setReportOrigin] = useState<
-    'today' | 'workout' | 'progress' | 'history'
+    'today' | 'workout' | 'progress' | 'history' | 'health'
   >('today')
   const workoutScroll = useRef<ScrollView>(null)
   useEffect(() => {
@@ -1223,10 +1248,39 @@ const App: React.FC = () => {
     }
   }, [completedSetData, handleAddSetDetails, completedChoice?.variant])
 
+  useEffect(() => {
+    if (isRunning) workoutScroll.current?.scrollTo({ y: 0, animated: false })
+  }, [isRunning])
   if (initializing) {
     return <SplashScreen />
   }
 
+  const timerProps = {
+    statusText,
+    currentRep,
+    currentSet,
+    phase,
+    addCountdownTime,
+  }
+  const selector = (
+    <WorkoutSelector
+      workouts={workouts}
+      currentWorkout={currentWorkout}
+      currentExerciseIndex={currentExerciseIndex}
+      settings={settings}
+      selectWorkout={selectWorkout}
+      prevExercise={prevExercise}
+      nextExercise={nextExercise}
+      isSetCompleted={isSetCompleted}
+      activeExerciseId={activeExercise?.id}
+      totalSets={activeExercise?.sets ?? settings.maxSets}
+      onAddSet={addExtraSet}
+      onSetLongPress={handleDeleteSet}
+      jumpToSet={jumpToSet}
+      resetSetsFrom={handleResetSetsFrom}
+      arePreviousSetsCompleted={arePreviousSetsCompleted}
+    />
+  )
   return (
     <StyledSafeAreaView className="flex-1 bg-zinc-950">
       <StatusBar barStyle="light-content" />
@@ -1246,7 +1300,9 @@ const App: React.FC = () => {
                     onPress={() => {
                       if (
                         screen === 'weekly' &&
-                        (currentTab === 'progress' || currentTab === 'history')
+                        (currentTab === 'progress' ||
+                          currentTab === 'health' ||
+                          currentTab === 'history')
                       )
                         setReportOrigin(currentTab)
                       setCurrentTab(screen)
@@ -1269,10 +1325,11 @@ const App: React.FC = () => {
             data={dataHook}
             user={user}
             workout={currentWorkout}
+            exerciseName={workoutDone ? undefined : activeExercise?.name}
             ready={workoutsLoaded}
             open={(tab) => {
               setReportOrigin('today')
-              setCurrentTab(tab)
+              setCurrentTab(tab === 'progress' ? 'health' : tab)
             }}
           />
         )}
@@ -1286,160 +1343,195 @@ const App: React.FC = () => {
           />
         )}
         {currentTab === 'workout' && (
-          <StyledScrollView
-            ref={workoutScroll}
-            className="flex-1 p-4"
-            contentContainerStyle={{ paddingBottom: 40 }}
-            keyboardShouldPersistTaps="handled">
-            <StyledView className="w-full max-w-md mx-auto space-y-3">
-              {undoEntry && !isRunning && (
-                <StyledView className="flex-row items-center px-3 rounded-xl bg-emerald-950">
-                  <StyledText
-                    className="flex-1 text-emerald-200 font-semibold"
-                    numberOfLines={1}>
-                    {undoEntry.exerciseName} · Set {undoEntry.set} ·{' '}
-                    {formatSetSummary(undoEntry)}
-                  </StyledText>
-                  <StyledTouchableOpacity
-                    testID="undo-quick"
-                    disabled={savingQuick}
-                    accessibilityRole="button"
-                    onPress={undoQuickSet}
-                    className="p-3">
-                    <StyledText className="font-bold text-emerald-300">
-                      Undo
-                    </StyledText>
-                  </StyledTouchableOpacity>
-                </StyledView>
-              )}
-              {workoutDone && currentWorkout && (
-                <WorkoutSummary
-                  key={JSON.stringify([user?.uid, todayKey, currentWorkout.id])}
-                  workout={currentWorkout}
-                  today={todayKey}
-                  data={dataHook}
-                  user={user}
-                  openWeekly={() => {
-                    setReportOrigin('workout')
-                    setCurrentTab('weekly')
-                  }}
-                />
-              )}
-              <WorkoutSelector
-                workouts={workouts}
-                currentWorkout={currentWorkout}
-                currentExerciseIndex={currentExerciseIndex}
-                settings={settings}
-                selectWorkout={selectWorkout}
-                prevExercise={prevExercise}
-                nextExercise={nextExercise}
-                isSetCompleted={isSetCompleted}
-                activeExerciseId={activeExercise?.id}
-                totalSets={activeExercise?.sets ?? settings.maxSets}
-                onAddSet={addExtraSet}
-                onSetLongPress={handleDeleteSet}
-                jumpToSet={jumpToSet}
-                resetSetsFrom={handleResetSetsFrom}
-                arePreviousSetsCompleted={arePreviousSetsCompleted}
-              />
-
-              {!workoutDone && current && activeExercise && (
-                <EquipmentPicker
-                  key={activeExercise.id}
-                  equipment={equipment}
-                  current={current}
-                  exercise={activeExercise}
-                  disabled={isRunning || savingQuick}
-                  save={(next) =>
-                    handleSaveSettings({ ...settings, equipment: next })
-                  }
-                  addVariant={(name) => {
-                    const updated = {
-                      ...activeExercise,
-                      variants: [...(activeExercise.variants ?? []), name],
-                    }
-                    saveWorkouts(
-                      syncSharedExerciseFields(
-                        workouts.map((w) => ({
-                          ...w,
-                          exercises: w.exercises.map((ex) =>
-                            ex.id === updated.id
-                              ? { ...ex, variants: updated.variants }
-                              : ex,
-                          ),
-                        })),
-                        updated,
-                      ),
-                      user,
-                    )
-                  }}
-                />
-              )}
-              {!workoutDone && (
-                <LastSessionPanel
-                  session={lastSession}
-                  currentSet={startingSet}
-                  todayKey={todayKey}
-                />
-              )}
-              {!workoutDone && current && historyStatus === 'failed' && (
-                <StyledTouchableOpacity
-                  accessibilityRole="button"
-                  className="py-2"
-                  onPress={() => retryHistory((attempt) => attempt + 1)}>
-                  <StyledText className="text-sm text-amber-400">
-                    History unavailable. Tap to retry.
-                  </StyledText>
-                </StyledTouchableOpacity>
-              )}
-              {!workoutDone &&
-                historyStatus === 'ready' &&
-                !lastSession &&
-                (current?.gym || current?.machine || current?.variant) && (
-                  <StyledText className="text-sm text-zinc-400">
-                    No previous session for this setup.
-                    {otherGym
-                      ? ' Last at ' +
-                        otherGym.gym +
-                        ' · ' +
-                        formatSetSummary(otherGym)
-                      : ''}
+          <>
+            <StyledScrollView
+              ref={workoutScroll}
+              className="flex-1 px-4 pt-2"
+              contentContainerStyle={{ paddingBottom: 40 }}
+              keyboardShouldPersistTaps="handled">
+              <StyledView className="w-full max-w-md mx-auto gap-2">
+                {workoutDone && currentWorkout && (
+                  <WorkoutSummary
+                    key={JSON.stringify([
+                      user?.uid,
+                      todayKey,
+                      currentWorkout.id,
+                    ])}
+                    workout={currentWorkout}
+                    today={todayKey}
+                    data={dataHook}
+                    user={user}
+                    openWeekly={() => {
+                      setReportOrigin('workout')
+                      setCurrentTab('weekly')
+                    }}
+                  />
+                )}
+                {isRunning ? (
+                  <Disclosure
+                    expandedTitle="Workout setup"
+                    testID="active-setup"
+                    title={activeExercise?.name ?? 'Free timer'}
+                    detail={`Set ${currentSet.value} · ${activeExercise?.reps ?? settings.maxReps} reps`}>
+                    {selector}
+                  </Disclosure>
+                ) : (
+                  selector
+                )}
+                {!activeExercise && !isRunning && !isResting && (
+                  <StyledText className="text-center text-zinc-300 font-semibold">
+                    Free timer · {settings.maxReps} reps per set
                   </StyledText>
                 )}
-              {!workoutDone && (!canQuickLog || isResting) && (
-                <MainDisplay
-                  compact={!!canQuickLog}
-                  statusText={statusText}
-                  currentRep={currentRep}
-                  currentSet={currentSet}
-                  phase={phase}
-                  addCountdownTime={addCountdownTime}
-                />
-              )}
-              {canQuickLog && activeExercise && current && (
-                <QuickLog
-                  key={JSON.stringify([
-                    user?.uid,
-                    scope,
-                    current.gym,
-                    todayKey,
-                    startingSet,
-                  ])}
-                  exercise={activeExercise}
-                  set={startingSet}
-                  today={todayKey}
-                  completions={todaysCompletions.filter(
-                    (s) => loadKey(equipment, s) === scope,
+                {!workoutDone && (
+                  <LastSessionPanel
+                    session={lastSession}
+                    currentSet={startingSet}
+                    todayKey={todayKey}
+                  />
+                )}
+                {!workoutDone && current && historyStatus === 'failed' && (
+                  <StyledTouchableOpacity
+                    accessibilityRole="button"
+                    className="py-2"
+                    onPress={() => retryHistory((attempt) => attempt + 1)}>
+                    <StyledText className="text-sm text-amber-400">
+                      History unavailable. Tap to retry.
+                    </StyledText>
+                  </StyledTouchableOpacity>
+                )}
+                {!workoutDone &&
+                  historyStatus === 'ready' &&
+                  !lastSession &&
+                  (current?.gym || current?.machine || current?.variant) && (
+                    <StyledText className="text-sm text-zinc-400">
+                      No previous session for this setup.
+                      {otherGym
+                        ? ' Last at ' +
+                          otherGym.gym +
+                          ' · ' +
+                          formatSetSummary(otherGym)
+                        : ''}
+                    </StyledText>
                   )}
-                  recent={scopedSets}
-                  selectedVariation={current.variant ?? null}
-                  preference={setPreferences[preferenceKey(equipment, current)]}
-                  busy={savingQuick}
-                  final={finalSet}
-                  onLog={logQuickSet}
-                />
-              )}
+                {(canQuickLog || (undoEntry && !isRunning)) && (
+                  <StyledView className="flex-row gap-2 min-h-[44px] items-center">
+                    {canQuickLog && isResting && (
+                      <MainDisplay {...timerProps} compact />
+                    )}
+                    {canQuickLog && !isResting && !undoEntry && (
+                      <StyledText className="text-zinc-400 font-semibold">
+                        Ready ·{' '}
+                        {activeExercise?.restSeconds ?? settings.restSeconds}s
+                        rest between sets
+                      </StyledText>
+                    )}
+                    {undoEntry && !isRunning && (
+                      <StyledView className="flex-1 flex-row items-center pl-2 rounded-xl bg-emerald-950">
+                        <StyledText
+                          className="flex-1 text-emerald-200 font-semibold"
+                          numberOfLines={1}>
+                          {undoEntry.exerciseId !== activeExercise?.id
+                            ? undoEntry.exerciseName + ' · '
+                            : ''}
+                          Set {undoEntry.set} · {formatSetSummary(undoEntry)}
+                        </StyledText>
+                        <StyledTouchableOpacity
+                          testID="undo-quick"
+                          disabled={savingQuick}
+                          accessibilityRole="button"
+                          onPress={undoQuickSet}
+                          className="p-3">
+                          <StyledText className="font-bold text-emerald-300">
+                            Undo
+                          </StyledText>
+                        </StyledTouchableOpacity>
+                      </StyledView>
+                    )}
+                  </StyledView>
+                )}
+                {!workoutDone && !canQuickLog && (
+                  <MainDisplay {...timerProps} />
+                )}
+                {canQuickLog && activeExercise && current && (
+                  <QuickLog
+                    key={JSON.stringify([
+                      user?.uid,
+                      scope,
+                      current.gym,
+                      todayKey,
+                      startingSet,
+                    ])}
+                    exercise={activeExercise}
+                    set={startingSet}
+                    today={todayKey}
+                    completions={todaysCompletions.filter(
+                      (s) => loadKey(equipment, s) === scope,
+                    )}
+                    recent={scopedSets}
+                    selectedVariation={current.variant ?? null}
+                    preference={
+                      setPreferences[preferenceKey(equipment, current)]
+                    }
+                    busy={savingQuick}
+                    final={finalSet}
+                    onLog={logQuickSet}
+                  />
+                )}
 
+                {!workoutDone && !isRunning && current && activeExercise && (
+                  <Disclosure
+                    testID="equipment-toggle"
+                    title="Equipment"
+                    detail={
+                      [current.gym, current.variant, current.machine]
+                        .filter(Boolean)
+                        .join(' · ') || 'Gym · Variation · Machine'
+                    }>
+                    <EquipmentPicker
+                      key={activeExercise.id}
+                      equipment={equipment}
+                      current={current}
+                      exercise={activeExercise}
+                      disabled={isRunning || savingQuick}
+                      save={(next) =>
+                        handleSaveSettings({ ...settings, equipment: next })
+                      }
+                      addVariant={(name) => {
+                        const updated = {
+                          ...activeExercise,
+                          variants: [...(activeExercise.variants ?? []), name],
+                        }
+                        saveWorkouts(
+                          syncSharedExerciseFields(
+                            workouts.map((w) => ({
+                              ...w,
+                              exercises: w.exercises.map((ex) =>
+                                ex.id === updated.id
+                                  ? { ...ex, variants: updated.variants }
+                                  : ex,
+                              ),
+                            })),
+                            updated,
+                          ),
+                          user,
+                        )
+                      }}
+                    />
+                  </Disclosure>
+                )}
+                {(!activeExercise || isRunning || canQuickLog) && (
+                  <Disclosure testID="jump-toggle" title="Jump to Rep">
+                    <RepJumper
+                      maxReps={settings.maxReps}
+                      currentRep={currentRep}
+                      jumpToRep={jumpToRep}
+                    />
+                  </Disclosure>
+                )}
+              </StyledView>
+            </StyledScrollView>
+            <StyledView className="max-w-md w-full mx-auto px-4">
               {(!activeExercise || isRunning || isResting || canQuickLog) && (
                 <Controls
                   isRunning={isRunning}
@@ -1454,16 +1546,8 @@ const App: React.FC = () => {
                   endSet={endSet}
                 />
               )}
-
-              {(!activeExercise || isRunning || canQuickLog) && (
-                <RepJumper
-                  maxReps={settings.maxReps}
-                  currentRep={currentRep}
-                  jumpToRep={jumpToRep}
-                />
-              )}
             </StyledView>
-          </StyledScrollView>
+          </>
         )}
 
         {currentTab === 'routines' && (
@@ -1472,6 +1556,11 @@ const App: React.FC = () => {
             onClose={() => setCurrentTab('workout')}
             workouts={workouts}
             setWorkouts={handleSaveWorkouts}
+            timerActive={isRunning || isResting || savingQuick}
+            onStart={(id) => {
+              selectWorkout(id)
+              setCurrentTab('workout')
+            }}
             settings={settings}
           />
         )}
@@ -1494,10 +1583,14 @@ const App: React.FC = () => {
         <StyledView
           style={{
             flex: 1,
-            display: currentTab === 'progress' ? 'flex' : 'none',
+            display:
+              currentTab === 'progress' || currentTab === 'health'
+                ? 'flex'
+                : 'none',
           }}>
           <ProgressScreen
-            visible={currentTab === 'progress'}
+            visible={currentTab === 'progress' || currentTab === 'health'}
+            mode={currentTab === 'progress' ? 'workouts' : 'health'}
             onClose={() => setCurrentTab('workout')}
             user={user}
             dataHook={dataHook}
@@ -1520,7 +1613,8 @@ const App: React.FC = () => {
         {currentTab === 'settings' && (
           <SettingsModal
             visible={true}
-            onClose={() => setCurrentTab('today')}
+            onClose={() => navigate('today')}
+            onDirtyChange={setSettingsDirty}
             settings={settings}
             onSave={handleSaveSettings}
             onGoogleButtonPress={onGoogleButtonPress}
@@ -1531,9 +1625,18 @@ const App: React.FC = () => {
         )}
       </StyledView>
 
+      {currentTab !== 'workout' && (isRunning || isResting) && (
+        <SessionBar
+          {...timerProps}
+          name={`${activeExercise?.name ?? 'Free timer'} · Set ${currentSet.value}`}
+          resting={isResting}
+          paused={isPaused}
+          open={() => navigate('workout')}
+        />
+      )}
       <StyledView
         testID="bottom-navigation"
-        className="flex-row border-t border-zinc-800 bg-zinc-950 py-2">
+        className="w-full max-w-md mx-auto flex-row border-t border-zinc-800 bg-zinc-950 py-2">
         {tabs.map(({ screen, label, Icon }) => {
           const selected = activeTab === screen
           const color = selected ? '#a5b4fc' : '#a1a1aa'
@@ -1545,7 +1648,11 @@ const App: React.FC = () => {
               accessibilityRole="tab"
               accessibilityLabel={label}
               aria-selected={selected}
-              onPress={() => setCurrentTab(screen)}
+              onPress={() =>
+                navigate(
+                  screen === 'progress' ? lastProgressView.current : screen,
+                )
+              }
               className="items-center flex-1">
               <StyledView
                 className="items-center justify-center w-14 h-8 rounded-full"
@@ -1562,6 +1669,33 @@ const App: React.FC = () => {
         })}
       </StyledView>
 
+      {destination && (
+        <Modal
+          transparent
+          visible
+          animationType="fade"
+          onRequestClose={() => setDestination(undefined)}>
+          <StyledView className="flex-1 bg-black/60 justify-center p-4">
+            <StyledView className="w-full max-w-sm mx-auto p-5 gap-3 rounded-2xl bg-zinc-900">
+              <StyledText className="text-lg font-bold text-white">
+                Discard unsaved settings?
+              </StyledText>
+              <Action onPress={() => setDestination(undefined)}>
+                Keep editing
+              </Action>
+              <Action
+                secondary
+                onPress={() => {
+                  setCurrentTab(destination)
+                  setDestination(undefined)
+                  setSettingsDirty(false)
+                }}>
+                Discard changes
+              </Action>
+            </StyledView>
+          </StyledView>
+        </Modal>
+      )}
       <AddSetDetailsModal
         visible={addSetModalVisible}
         onClose={handleCloseAddSetModal}

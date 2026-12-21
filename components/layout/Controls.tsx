@@ -49,11 +49,12 @@ const Controls: React.FC<ControlsProps> = ({
 }) => {
   const timedRest = isResting && !quickRest
   return (
-    <StyledView className="flex-row justify-center items-stretch gap-2 w-full py-4">
+    <StyledView className="flex-row justify-center items-stretch gap-2 w-full py-2">
       {(() => {
         if (!isRunning) {
           return (
             <StyledTouchableOpacity
+              accessibilityRole="button"
               key="start"
               onPress={isResting ? runNextSet : startWorkout}
               activeOpacity={0.8}
@@ -61,9 +62,9 @@ const Controls: React.FC<ControlsProps> = ({
                 timedRest
                   ? isRestComplete
                     ? 'bg-emerald-600'
-                    : 'bg-amber-500'
-                  : 'bg-zinc-800'
-              } shadow-lg shadow-emerald-600/20`}>
+                    : 'bg-amber-700'
+                  : 'bg-indigo-600'
+              } shadow-lg shadow-indigo-600/20`}>
               {timedRest ? (
                 isRestComplete ? (
                   <>
@@ -110,10 +111,11 @@ const Controls: React.FC<ControlsProps> = ({
         if (isPaused) {
           return [
             <StyledTouchableOpacity
+              accessibilityRole="button"
               key="resume"
               onPress={pauseWorkout}
               activeOpacity={0.8}
-              className="flex-row items-center justify-center py-4 px-4 rounded-2xl flex-[2] bg-emerald-600 shadow-lg shadow-emerald-600/20">
+              className="flex-row items-center justify-center py-4 px-4 rounded-2xl flex-[2] bg-emerald-600 shadow-lg shadow-indigo-600/20">
               <Play color="white" size={20} fill="white" style={iconStyle} />
               <StyledText
                 numberOfLines={1}
@@ -122,6 +124,7 @@ const Controls: React.FC<ControlsProps> = ({
               </StyledText>
             </StyledTouchableOpacity>,
             <StyledTouchableOpacity
+              accessibilityRole="button"
               key="stop-paused"
               onPress={stopWorkout}
               activeOpacity={0.8}
@@ -138,11 +141,12 @@ const Controls: React.FC<ControlsProps> = ({
         // isRunning && !isPaused
         return [
           <StyledTouchableOpacity
+            accessibilityRole="button"
             key="pause"
             onPress={pauseWorkout}
             activeOpacity={0.8}
             style={secondaryFlex}
-            className="flex-row items-center justify-center py-4 px-3 rounded-2xl bg-amber-500 shadow-lg shadow-amber-500/20">
+            className="flex-row items-center justify-center py-4 px-3 rounded-2xl bg-amber-700 shadow-lg shadow-amber-500/20">
             <Pause color="white" size={18} fill="white" style={iconStyle} />
             <StyledText
               numberOfLines={1}
@@ -151,11 +155,12 @@ const Controls: React.FC<ControlsProps> = ({
             </StyledText>
           </StyledTouchableOpacity>,
           <StyledTouchableOpacity
+            accessibilityRole="button"
             key="end-set"
             onPress={endSet}
             activeOpacity={0.8}
             style={primaryFlex}
-            className="flex-row items-center justify-center py-4 px-4 rounded-2xl bg-blue-600 shadow-lg shadow-blue-600/20">
+            className="flex-row items-center justify-center py-4 px-4 rounded-2xl bg-indigo-600 shadow-lg shadow-indigo-600/20">
             <CheckCircle2 color="white" size={20} style={iconStyle} />
             <StyledText
               numberOfLines={1}
@@ -164,6 +169,7 @@ const Controls: React.FC<ControlsProps> = ({
             </StyledText>
           </StyledTouchableOpacity>,
           <StyledTouchableOpacity
+            accessibilityRole="button"
             key="stop-running"
             onPress={stopWorkout}
             activeOpacity={0.8}

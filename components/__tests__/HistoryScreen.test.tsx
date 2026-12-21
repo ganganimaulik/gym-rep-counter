@@ -204,6 +204,8 @@ describe('HistoryScreen', () => {
       <HistoryScreen visible={true} user={mockUser} dataHook={mockDataHook} />,
     )
 
+    await waitFor(() => expect(getByText(/2 sets/)).toBeTruthy())
+    fireEvent.press(getByText(/2 sets/))
     await waitFor(() => {
       // 6 mins - 5 mins = 1 minute rest -> "1m 0s rest"
       expect(getByText(/1m 0s rest/i)).toBeTruthy()

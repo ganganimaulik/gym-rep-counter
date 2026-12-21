@@ -89,7 +89,7 @@ describe('JournalScreen', () => {
     fireEvent.press(addNoteBtn)
 
     // Open suggestion box by focusing search input
-    const searchInput = getByPlaceholderText('Search/Add Supp...')
+    const searchInput = getByPlaceholderText('Search or add a supplement')
     fireEvent(searchInput, 'focus')
 
     // Find delete button for Creatine
@@ -141,7 +141,7 @@ describe('JournalScreen', () => {
     const addNoteBtn = getByTestId('add-journal-note-button')
     fireEvent.press(addNoteBtn)
 
-    const searchInput = getByPlaceholderText('Search/Add Supp...')
+    const searchInput = getByPlaceholderText('Search or add a supplement')
     fireEvent(searchInput, 'focus')
 
     const removeBtn = getByTestId('remove-suggestion-Creatine')
@@ -178,11 +178,11 @@ describe('JournalScreen', () => {
     const addNoteBtn = getByTestId('add-journal-note-button')
     fireEvent.press(addNoteBtn)
 
-    const searchInput = getByPlaceholderText('Search/Add Supp...')
+    const searchInput = getByPlaceholderText('Search or add a supplement')
+    fireEvent.changeText(searchInput, 'Creatine')
     const dosageInput = getByPlaceholderText('Dosage')
     const addSuppBtn = getByTestId('add-supplement-button')
 
-    fireEvent.changeText(searchInput, 'Creatine')
     fireEvent.changeText(dosageInput, '10g')
     fireEvent.press(addSuppBtn)
 
@@ -211,11 +211,11 @@ describe('JournalScreen', () => {
     const addNoteBtn = getByTestId('add-journal-note-button')
     fireEvent.press(addNoteBtn)
 
-    const searchInput = getByPlaceholderText('Search/Add Supp...')
+    const searchInput = getByPlaceholderText('Search or add a supplement')
+    fireEvent.changeText(searchInput, 'Ashwagandha')
     const dosageInput = getByPlaceholderText('Dosage')
     const addSuppBtn = getByTestId('add-supplement-button')
 
-    fireEvent.changeText(searchInput, 'Ashwagandha')
     fireEvent.changeText(dosageInput, '600mg')
     fireEvent.press(addSuppBtn)
 
@@ -672,7 +672,7 @@ describe('JournalScreen', () => {
     fireEvent.press(addNoteBtn)
 
     // Focus search input to open popular supplements suggestions
-    const searchInput = getByPlaceholderText('Search/Add Supp...')
+    const searchInput = getByPlaceholderText('Search or add a supplement')
     fireEvent(searchInput, 'focus')
 
     // Get all supplement items rendered in popular supplements
@@ -730,7 +730,7 @@ describe('JournalScreen', () => {
     })
 
     fireEvent.press(getByTestId('add-journal-note-button'))
-    fireEvent(getByPlaceholderText('Search/Add Supp...'), 'focus')
+    fireEvent(getByPlaceholderText('Search or add a supplement'), 'focus')
 
     // Beta is no longer "forgotten", so the original declaration order stands.
     const order = getAllByTestId(/^remove-suggestion-/).map(
