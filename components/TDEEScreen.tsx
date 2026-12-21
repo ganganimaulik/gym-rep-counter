@@ -216,6 +216,8 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
 
   const [setupWeeks, setSetupWeeks] = useState(DEFAULT_SMOOTHING_WEEKS)
   const selectedWeeks = calculationWeeks(tdeeConfig?.smoothingWindowWeeks)
+  const windowDays = selectedWeeks * 7
+  const coveragePercent = Math.round((100 * tdeeData.loggedDays) / windowDays)
 
   // ── Unit settings state ──
   const [unitExpanded, setUnitExpanded] = useState(false)
@@ -606,10 +608,33 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
                 )
             }}
           />
-          <StyledText className="text-center text-xs text-zinc-400">
-            {formatWeekRange(tdeeData.windowStart, tdeeData.windowEnd)} ·{' '}
-            {tdeeData.loggedDays}/{selectedWeeks * 7} days with both logs
-          </StyledText>
+          <StyledView className="mb-1">
+            <StyledView className="flex-row justify-between items-center mb-2">
+              <StyledText className="text-xs text-zinc-400">Period</StyledText>
+              <StyledText className="text-xs font-bold text-zinc-100">
+                {formatWeekRange(tdeeData.windowStart, tdeeData.windowEnd)}
+              </StyledText>
+            </StyledView>
+            <StyledView className="flex-row justify-between items-center mb-2">
+              <StyledText className="text-xs text-zinc-400">
+                Logged days
+              </StyledText>
+              <StyledText className="text-xs font-bold text-zinc-100">
+                {tdeeData.loggedDays} / {windowDays}
+              </StyledText>
+            </StyledView>
+            <StyledView className="flex-row justify-between items-center mb-2">
+              <StyledText className="text-xs text-zinc-400">
+                Data coverage
+              </StyledText>
+              <StyledText className="text-xs font-bold text-emerald-400">
+                {coveragePercent}%
+              </StyledText>
+            </StyledView>
+            <StyledText className="text-xs text-zinc-400 leading-4">
+              Coverage counts days with both weight and calories logged.
+            </StyledText>
+          </StyledView>
 
           {/* Mini stats row */}
           <StyledView className="flex-row justify-between items-center pt-3 mt-2 border-t border-zinc-800/80">

@@ -138,6 +138,28 @@ describe('TDEEScreen', () => {
     })
   })
 
+  it.each([
+    [8, 38, 68],
+    [4, 0, 0],
+    [12, 84, 100],
+  ])(
+    'shows the period, logged days and coverage for %i weeks',
+    (weeks, days, percent) => {
+      mockDataHook.tdeeConfig.smoothingWindowWeeks = weeks
+      mockTDEEData.loggedDays = days
+      mockTDEEData.windowStart = new Date(2026, 6, 27 - weeks * 7)
+      const { getByText } = renderScreen()
+      expect(
+        getByText(
+          `${shortDate(mockTDEEData.windowStart)} – ${shortDate(mockTDEEData.windowEnd)}`,
+        ),
+      ).toBeTruthy()
+      expect(getByText(`${days} / ${weeks * 7}`)).toBeTruthy()
+      expect(getByText(`${percent}%`)).toBeTruthy()
+      expect(getByText(/both weight and calories logged/)).toBeTruthy()
+    },
+  )
+
   it('updates goal weight and rate and calls saveTDEEConfig', async () => {
     const { getByTestId } = renderScreen()
 
