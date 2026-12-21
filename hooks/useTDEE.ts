@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import type { WeightLog, CalorieLog, TDEEConfig } from '../declarations'
 import {
   calculateTDEEPipeline,
+  calculationWeeks,
   type WeekInput,
   type TDEEPipelineResult,
   type TDEEPipelineConfig,
@@ -9,13 +10,11 @@ import {
   calculateSeedTDEE,
 } from '../modules/tdeeCalculator'
 
-/**
- * Groups weight and calorie logs into weekly buckets (Mon–Sun)
- * matching the spreadsheet's dual-row layout.
- */
+/** History starts on Mondays. The live calculation uses seven-day blocks ending today. */
 function groupLogsByWeek(
   weightLogs: WeightLog[],
   calorieLogs: CalorieLog[],
+  startDay = 1,
 ): WeekInput[] {
   if (weightLogs.length === 0 && calorieLogs.length === 0) return []
 
@@ -30,14 +29,11 @@ function groupLogsByWeek(
   const earliest = new Date(Math.min(...allDates.map((d) => d.getTime())))
   const latest = new Date(Math.max(...allDates.map((d) => d.getTime())))
 
-  // Find the Monday of the earliest date's week
-  const startMonday = new Date(earliest)
-  const day = startMonday.getDay()
-  // getDay(): 0=Sun, 1=Mon, ..., 6=Sat
-  // Shift to Monday: if Sunday (0), go back 6 days; otherwise go back (day-1) days
-  const daysToMonday = day === 0 ? 6 : day - 1
-  startMonday.setDate(startMonday.getDate() - daysToMonday)
-  startMonday.setHours(0, 0, 0, 0)
+  const weekStart = new Date(earliest)
+  weekStart.setDate(
+    weekStart.getDate() - ((weekStart.getDay() - startDay + 7) % 7),
+  )
+  weekStart.setHours(0, 0, 0, 0)
 
   // Build a map for quick lookup: dateStr -> value
   const weightMap = new Map<string, number>()
@@ -55,15 +51,14 @@ function groupLogsByWeek(
   })
 
   const weeks: WeekInput[] = []
-  const currentMonday = new Date(startMonday)
   let hasStarted = false
 
-  while (currentMonday <= latest) {
+  while (weekStart <= latest) {
     const dailyWeights: (number | null)[] = []
     const dailyCalories: (number | null)[] = []
 
     for (let dayOffset = 0; dayOffset < 7; dayOffset++) {
-      const date = new Date(currentMonday)
+      const date = new Date(weekStart)
       date.setDate(date.getDate() + dayOffset)
       const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
 
@@ -80,13 +75,13 @@ function groupLogsByWeek(
 
     if (hasStarted) {
       weeks.push({
-        weekStart: new Date(currentMonday),
+        weekStart: new Date(weekStart),
         dailyWeights,
         dailyCalories,
       })
     }
 
-    currentMonday.setDate(currentMonday.getDate() + 7)
+    weekStart.setDate(weekStart.getDate() + 7)
   }
 
   return weeks
@@ -95,11 +90,9 @@ function groupLogsByWeek(
 export interface UseTDEEResult {
   /** Per-week TDEE data */
   weeks: TDEEPipelineResult['weeks']
-  /**
-   * Display-only rows for weeks older than the one-year window. They come
-   * from a separate pipeline run over the full log history and feed nothing
-   * else — `weeks` and every headline number stay on the one-year window.
-   */
+  windowStart: Date
+  windowEnd: Date
+  loggedDays: number
   archivedWeeks: TDEEPipelineResult['weeks']
   /** Latest smoothed TDEE (raw number) */
   currentTDEE: number | null
@@ -127,38 +120,47 @@ export interface UseTDEEResult {
 
 /**
  * Custom hook that computes adaptive TDEE from weight and calorie logs.
- * Implements the exact algorithm from the "TDEE variant with bf 3.06" spreadsheet.
+ * The rolling estimate and calendar history are independent.
  */
 export function useTDEE(
   weightLogs: WeightLog[],
   calorieLogs: CalorieLog[],
   tdeeConfig: TDEEConfig | null,
 ): UseTDEEResult {
+  const today = new Date().setHours(0, 0, 0, 0)
   return useMemo(() => {
-    // Cap TDEE processing to 1 year of data for performance while preserving full history elsewhere
-    const oneYearAgo = new Date()
-    oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1)
-    const oneYearAgoMillis = oneYearAgo.getTime()
-
-    const recentWeightLogs = weightLogs.filter(
-      (l) => l.date.toMillis() >= oneYearAgoMillis,
+    const windowEnd = new Date(today)
+    const windowStart = new Date(today)
+    const size = calculationWeeks(tdeeConfig?.smoothingWindowWeeks)
+    windowStart.setDate(windowStart.getDate() - size * 7 + 1)
+    const tomorrow = new Date(today)
+    tomorrow.setDate(tomorrow.getDate() + 1)
+    const inWindow = (log: WeightLog | CalorieLog) =>
+      log.date.toMillis() >= windowStart.getTime() &&
+      log.date.toMillis() < tomorrow.getTime()
+    const inputs = groupLogsByWeek(
+      weightLogs.filter(inWindow),
+      calorieLogs.filter(inWindow),
+      windowStart.getDay(),
     )
-    const recentCalorieLogs = calorieLogs.filter(
-      (l) => l.date.toMillis() >= oneYearAgoMillis,
-    )
-
-    // Starting weight (F6): earliest logged weight within the processed window
-    // (logs are ordered newest-first, so the earliest is the last element)
     const startingWeight =
-      recentWeightLogs.length > 0
-        ? recentWeightLogs[recentWeightLogs.length - 1].weight
-        : null
+      inputs.flatMap((w) => w.dailyWeights).find((w) => w !== null) ?? null
+    const loggedDays = inputs.reduce(
+      (sum, w) =>
+        sum +
+        w.dailyWeights.filter(
+          (v, i) => v !== null && w.dailyCalories[i] !== null,
+        ).length,
+      0,
+    )
+    const coverage = { windowStart, windowEnd, loggedDays }
 
     if (!tdeeConfig) {
       const fallbackSeed = startingWeight
         ? calculateSeedTDEE(startingWeight, 'kg', 'cal')
         : 0
       return {
+        ...coverage,
         weeks: [],
         archivedWeeks: [],
         currentTDEE: null,
@@ -175,9 +177,6 @@ export function useTDEE(
       }
     }
 
-    // Group logs into weekly buckets
-    const weekInputs = groupLogsByWeek(recentWeightLogs, recentCalorieLogs)
-
     // Build pipeline config
     const pipelineConfig: TDEEPipelineConfig = {
       startingWeight,
@@ -188,50 +187,42 @@ export function useTDEE(
       goalWeeklyRate: tdeeConfig.goalWeeklyRate ?? undefined,
     }
 
-    // Run the pipeline
-    const result = calculateTDEEPipeline(weekInputs, pipelineConfig)
+    const result = calculateTDEEPipeline(inputs, pipelineConfig)
+    const weeksWithData = result.weeks.filter((w) => w.rawTDEE !== null).length
 
-    // Weeks before the window, for the history breakdown only. Runs only when
-    // logs actually predate the cutoff, so the common case pays nothing.
-    let archivedWeeks: TDEEPipelineResult['weeks'] = []
-    const hasOlderLogs =
-      weightLogs.length > recentWeightLogs.length ||
-      calorieLogs.length > recentCalorieLogs.length
-    if (hasOlderLogs) {
-      const fullResult = calculateTDEEPipeline(
-        groupLogsByWeek(weightLogs, calorieLogs),
-        {
-          ...pipelineConfig,
-          startingWeight:
-            weightLogs.length > 0
-              ? weightLogs[weightLogs.length - 1].weight
-              : null,
-        },
-      )
-      // Both runs bucket on Monday-aligned weeks, so anything strictly before
-      // the window's first week never overlaps it.
-      const windowStart =
-        result.weeks.length > 0 ? result.weeks[0].weekStart.getTime() : Infinity
-      // Only weeks with a real log: in the full run, a gap between the old
-      // logs and the window gets interpolated weights that would otherwise
-      // show up as rows nobody logged.
-      archivedWeeks = fullResult.weeks.filter(
-        (w) =>
-          w.weekStart.getTime() < windowStart &&
-          w.weightDayCount + w.calorieDayCount > 0,
-      )
+    // Preserve calendar charts and reports independently of the live lookback.
+    const yearStart = new Date(today)
+    yearStart.setFullYear(yearStart.getFullYear() - 1)
+    const inYear = (log: WeightLog | CalorieLog) =>
+      log.date.toMillis() >= yearStart.getTime() &&
+      log.date.toMillis() < tomorrow.getTime()
+    const history = (weights: WeightLog[], calories: CalorieLog[]) => {
+      const buckets = groupLogsByWeek(weights, calories)
+      return calculateTDEEPipeline(buckets, {
+        ...pipelineConfig,
+        startingWeight:
+          buckets.flatMap((w) => w.dailyWeights).find((w) => w !== null) ??
+          null,
+      }).weeks
     }
-
-    // Count weeks that have a calculated TDEE
-    const weeksWithData = result.weeks.filter(
-      (w) => w.displayTDEE !== null,
-    ).length
+    const weeks = history(weightLogs.filter(inYear), calorieLogs.filter(inYear))
+    const archiveEnd = weeks[0]?.weekStart ?? yearStart
+    const archivedWeeks = [...weightLogs, ...calorieLogs].some(
+      (log) => log.date.toMillis() < yearStart.getTime(),
+    )
+      ? history(weightLogs, calorieLogs).filter(
+          (w) =>
+            w.weekStart < archiveEnd &&
+            w.weightDayCount + w.calorieDayCount > 0,
+        )
+      : []
 
     // Need at least 2 weeks of data for meaningful TDEE
     const hasEnoughData = weeksWithData >= 2
 
     return {
-      weeks: result.weeks,
+      ...coverage,
+      weeks,
       archivedWeeks,
       currentTDEE: result.currentTDEE,
       displayTDEE: result.displayTDEE,
@@ -245,5 +236,5 @@ export function useTDEE(
       hasEnoughData,
       weeksWithData,
     }
-  }, [weightLogs, calorieLogs, tdeeConfig])
+  }, [weightLogs, calorieLogs, tdeeConfig, today])
 }

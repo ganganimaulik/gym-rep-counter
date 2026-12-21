@@ -11,7 +11,7 @@ Supported platforms: **iOS** (native build with Live Activity), **Android** (nat
 - **Timed Rep Phases**: Dedicated concentric, eccentric, and rest phase timers with audio cues and Speech API integration.
 - **Background & Lock-Screen Support**: Native Live Activity on iOS and Foreground Service on Android to keep rest and rep timers accurate even when the screen is locked or the app is backgrounded.
 - **Offline-First Data Layer**: Seamless synchronization between local storage (AsyncStorage) and Firebase Auth + Firestore, queuing writes when offline.
-- **TDEE & Body Analytics**: Cell-for-cell port of TDEE calculation models for weight and calorie tracking, plus workout volume and PR analytics.
+- **TDEE & Body Analytics**: TDEE estimates use a selectable trailing window of 4, 6, 8, 12, 16 or 24 weeks (default 8). Each estimate averages unrounded weekly values using only logs in its window. Calendar history and chart ranges remain independent.
 - **Cross-Platform**: Web support exported via Expo Web for desktop/mobile browsers.
 
 ---

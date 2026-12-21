@@ -1,5 +1,5 @@
 /**
- * TDEE Calculator Module — Exact implementation of "TDEE variant with bf 3.06" spreadsheet formulas.
+ * TDEE Calculator Module — Adapted from "TDEE variant with bf 3.06" spreadsheet formulas.
  *
  * Row layout in spreadsheet:
  *   Even rows (12,14,16…) = Weight rows: D–J = daily weights, K = avg, L = Δ, M = TDEE
@@ -9,7 +9,7 @@
  * Column AS: weekly average
  * Column AT: weight delta (this week − previous week)
  * Column AU: TDEE rounded to nearest 5
- * Column AV: core TDEE formula (raw + rolling average)
+ * Column AV: raw weekly estimate (the app averages unrounded estimates)
  */
 
 // ---------------------------------------------------------------------------
@@ -34,8 +34,14 @@ export const SEED_MULTIPLIER_KJ_LB = 54.392
 /** Seed TDEE multiplier: kJ/kg/day (AZ13 = AX13 × 4.184) */
 export const SEED_MULTIPLIER_KJ_KG = 119.91369103999999
 
-/** Default smoothing window in weeks (S8) */
-export const DEFAULT_SMOOTHING_WEEKS = 12
+export const DEFAULT_SMOOTHING_WEEKS = 8
+export const TDEE_WINDOW_OPTIONS = [4, 6, 8, 12, 16, 24]
+
+export function calculationWeeks(value?: number): number {
+  return value && Number.isInteger(value) && value > 0
+    ? value
+    : DEFAULT_SMOOTHING_WEEKS
+}
 
 export type WeightUnit = 'lb' | 'kg'
 export type EnergyUnit = 'cal' | 'kj'
@@ -202,31 +208,16 @@ export function calculateRawTDEE(
 // Smoothed TDEE — rolling average (column AV full formula)
 // ---------------------------------------------------------------------------
 
-/**
- * Calculates smoothed TDEE using a rolling average of previous TDEE values.
- * Matches the OFFSET/SUM portion of the AV formula.
- *
- * The spreadsheet computes:
- *   smoothed = (raw_tdee_this_week + SUM(previous_N-1_TDEE_values)) / min(N, available_weeks)
- *
- * Where N = smoothing window (default 12, from S8).
- *
- * @param rawTDEEThisWeek - The raw TDEE calculated for the current week
- * @param previousSmoothedTDEEs - Array of previous weeks' smoothed TDEE values (M column / AU column)
- * @param windowSize - Smoothing window in weeks (S8, default 12)
- * @returns Smoothed TDEE value
- */
+/** Equal weight for each raw estimate. Never feed rounded displays back in. */
 export function calculateSmoothedTDEE(
   rawTDEEThisWeek: number,
-  previousSmoothedTDEEs: number[],
+  previousRawTDEEs: number[],
   windowSize: number = DEFAULT_SMOOTHING_WEEKS,
 ): number {
-  // Take up to (windowSize - 1) previous values
-  const prevWindow = previousSmoothedTDEEs.slice(-(windowSize - 1))
-  const allValues = [...prevWindow, rawTDEEThisWeek]
-  const divisor = Math.min(windowSize, allValues.length)
-  const sum = allValues.reduce((a, b) => a + b, 0)
-  return sum / divisor
+  const values = [...previousRawTDEEs, rawTDEEThisWeek].slice(
+    -calculationWeeks(windowSize),
+  )
+  return values.reduce((sum, value) => sum + value, 0) / values.length
 }
 
 // ---------------------------------------------------------------------------
@@ -352,7 +343,7 @@ export interface TDEEPipelineResult {
 }
 
 /**
- * Runs the complete TDEE calculation pipeline matching the spreadsheet logic.
+ * Compute each estimate from its own bounded window of consecutive weeks.
  *
  * This processes all weeks of data sequentially, applying:
  * 1. Gap-filling for missing daily entries
@@ -363,6 +354,27 @@ export interface TDEEPipelineResult {
  * 6. Rounding
  */
 export function calculateTDEEPipeline(
+  weekInputs: WeekInput[],
+  config: TDEEPipelineConfig,
+): TDEEPipelineResult {
+  const size = calculationWeeks(config.smoothingWindowWeeks)
+  if (weekInputs.length <= size) return calculateWindow(weekInputs, config)
+
+  // Rebuild the baseline and gap fills inside each window. Slicing only the
+  // raw estimates would leak the preceding week's weight and calorie averages.
+  let result = calculateWindow(weekInputs.slice(0, size), config)
+  const weeks = result.weeks
+  for (let end = size + 1; end <= weekInputs.length; end++) {
+    const inputs = weekInputs.slice(end - size, end)
+    const startingWeight =
+      inputs.flatMap((w) => w.dailyWeights).find((w) => w !== null) ?? null
+    result = calculateWindow(inputs, { ...config, startingWeight })
+    weeks.push(result.weeks[size - 1])
+  }
+  return { ...result, weeks }
+}
+
+function calculateWindow(
   weekInputs: WeekInput[],
   config: TDEEPipelineConfig,
 ): TDEEPipelineResult {
@@ -382,7 +394,7 @@ export function calculateTDEEPipeline(
       : 0
 
   const weeks: WeekResult[] = []
-  const smoothedTDEEHistory: number[] = []
+  const rawHistory: number[] = []
 
   // Previous week's average weight — starts with startingWeight (AM6 = F6)
   let prevAvgWeight: number = startingWeight ?? 0
@@ -465,56 +477,22 @@ export function calculateTDEEPipeline(
       latestKnownWeight = avgWeight
     }
 
-    // TDEE calculation
-    let rawTDEE: number | null = null
-    let smoothedTDEE: number | null = null
-    let displayTDEE: number | null = null
-
-    if (i === 0) {
-      // Week 1 (row 12): AV12 = AS13 + ((-AT12 × AV7) / AH13)
-      if (avgWeight !== null && avgCalories !== null) {
-        rawTDEE = calculateRawTDEE(
-          avgCalories,
-          weightDelta!,
-          energyPerUnit,
-          gapFilledCalories!.length,
-        )
-        smoothedTDEE = rawTDEE
-        displayTDEE = roundTDEE(smoothedTDEE)
-        smoothedTDEEHistory.push(displayTDEE)
-      }
-    } else {
-      // Subsequent weeks: need both weight + calorie data with 7 gap-filled values
-      // Spreadsheet checks: IF(AH[n+1] < 7, carry_prev, IF(AH[n] < 7, carry_prev, ...))
-      // Since gap-fill always produces 7 entries when any data exists, we check if data exists at all
-      if (
-        avgWeight !== null &&
-        avgCalories !== null &&
-        weightDelta !== null &&
-        gapFilledCalories !== null
-      ) {
-        rawTDEE = calculateRawTDEE(
-          avgCalories,
-          weightDelta,
-          energyPerUnit,
-          gapFilledCalories.length,
-        )
-
-        // Rolling average with previous smoothed TDEE values
-        smoothedTDEE = calculateSmoothedTDEE(
-          rawTDEE,
-          smoothedTDEEHistory,
-          smoothingWindowWeeks,
-        )
-        displayTDEE = roundTDEE(smoothedTDEE)
-        smoothedTDEEHistory.push(displayTDEE)
-      } else if (smoothedTDEEHistory.length > 0) {
-        // Carry forward previous TDEE (matching AV[n] = AV[n-2] when data insufficient)
-        displayTDEE = smoothedTDEEHistory[smoothedTDEEHistory.length - 1]
-        smoothedTDEE = displayTDEE
-        smoothedTDEEHistory.push(displayTDEE) // Also push to history to maintain rolling window
-      }
-    }
+    const rawTDEE =
+      avgCalories !== null && weightDelta !== null && gapFilledCalories
+        ? calculateRawTDEE(
+            avgCalories,
+            weightDelta,
+            energyPerUnit,
+            gapFilledCalories.length,
+          )
+        : null
+    // A missing week consumes calendar time but contributes no synthetic vote.
+    const smoothedTDEE =
+      rawTDEE === null
+        ? (weeks[i - 1]?.smoothedTDEE ?? null)
+        : calculateSmoothedTDEE(rawTDEE, rawHistory, smoothingWindowWeeks)
+    if (rawTDEE !== null) rawHistory.push(rawTDEE)
+    const displayTDEE = smoothedTDEE === null ? null : roundTDEE(smoothedTDEE)
 
     weeks.push({
       weekStart: input.weekStart,

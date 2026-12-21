@@ -42,6 +42,9 @@ jest.mock('@react-native-picker/picker', () => {
 jest.mock('@react-native-community/datetimepicker', () => () => null)
 
 const baseTDEEData = {
+  windowStart: new Date(2026, 5, 1),
+  windowEnd: new Date(2026, 6, 26),
+  loggedDays: 37,
   weeks: [] as any[],
   archivedWeeks: [] as any[],
   currentWeight: 75.5,
@@ -199,7 +202,7 @@ describe('TDEEScreen', () => {
       expect(queryByTestId('preferences-expand-button')).toBeNull()
     })
 
-    it('saves a default kg/cal config with a 12-week smoothing window', async () => {
+    it('saves a default kg/cal config with an 8-week calculation window', async () => {
       const { getByText } = renderScreen()
 
       fireEvent.press(getByText('Start Tracking'))
@@ -209,12 +212,38 @@ describe('TDEEScreen', () => {
           {
             weightUnit: 'kg',
             energyUnit: 'cal',
-            smoothingWindowWeeks: 12,
+            smoothingWindowWeeks: 8,
           },
           mockUser,
         )
       })
     })
+  })
+
+  it('saves the selected window immediately without changing goals or units', () => {
+    mockDataHook.tdeeConfig.smoothingWindowWeeks = 12
+    const { getByTestId } = renderScreen()
+    expect(getByTestId('tdee-window-12').props.accessibilityState.checked).toBe(
+      true,
+    )
+    for (const weeks of [4, 6, 8, 16, 24]) {
+      fireEvent.press(getByTestId(`tdee-window-${weeks}`))
+      expect(mockDataHook.saveTDEEConfig).toHaveBeenLastCalledWith(
+        { ...mockDataHook.tdeeConfig, smoothingWindowWeeks: weeks },
+        mockUser,
+      )
+    }
+  })
+
+  it('allows choosing a window during setup', () => {
+    mockDataHook.tdeeConfig = null
+    const { getByTestId, getByText } = renderScreen()
+    fireEvent.press(getByTestId('tdee-window-6'))
+    fireEvent.press(getByText('Start Tracking'))
+    expect(mockDataHook.saveTDEEConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ smoothingWindowWeeks: 6 }),
+      mockUser,
+    )
   })
 
   describe('goal validation', () => {

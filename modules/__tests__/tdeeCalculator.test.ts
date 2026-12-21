@@ -298,6 +298,44 @@ describe('tdeeCalculator', () => {
   // Full pipeline
   // ---------------------------------------------------------------
   describe('calculateTDEEPipeline', () => {
+    const week = (i: number, calories: number, weight = 80): WeekInput => ({
+      weekStart: new Date(2026, 0, 5 + 7 * i),
+      dailyCalories: Array(7).fill(calories),
+      dailyWeights: Array(7).fill(weight),
+    })
+    it('uses eight raw, unrounded weeks by default, with no prior weight or seed leakage', () => {
+      const recent = Array.from({ length: 8 }, (_, i) =>
+        week(i + 1, 2001 + i * 100),
+      )
+      const result = calculateTDEEPipeline([week(0, 5000, 120), ...recent], {
+        startingWeight: 120,
+        weightUnit: 'kg',
+        energyUnit: 'cal',
+      })
+      expect(result.currentTDEE).toBe(2351)
+      expect(result.totalWeightChange).toBe(0)
+      expect(result.seedTDEE).toBe(calculateSeedTDEE(80, 'kg', 'cal'))
+      expect(result.weeks).toHaveLength(9)
+    })
+
+    it('expires old weeks even across missing observations and never averages carried displays', () => {
+      const empty = {
+        ...week(2, 0),
+        dailyWeights: Array(7).fill(null),
+        dailyCalories: Array(7).fill(null),
+      }
+      const result = calculateTDEEPipeline(
+        [week(0, 4000), week(1, 2100), empty, week(3, 2500)],
+        {
+          startingWeight: 80,
+          weightUnit: 'kg',
+          energyUnit: 'cal',
+          smoothingWindowWeeks: 3,
+        },
+      )
+      expect(result.currentTDEE).toBe(2300)
+    })
+
     it('returns seed TDEE when no data', () => {
       const result = calculateTDEEPipeline([], {
         startingWeight: 180,

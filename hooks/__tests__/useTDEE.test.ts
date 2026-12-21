@@ -16,13 +16,17 @@ const createTimestamp = (date: Date): Timestamp =>
 const createWeightLog = (weight: number, dateStr: string): WeightLog => ({
   id: Math.random().toString(),
   weight,
-  date: createTimestamp(new Date(dateStr)),
+  date: createTimestamp(
+    new Date(dateStr.length === 10 ? dateStr + 'T12:00:00' : dateStr),
+  ),
 })
 
 const createCalorieLog = (calories: number, dateStr: string): CalorieLog => ({
   id: Math.random().toString(),
   calories,
-  date: createTimestamp(new Date(dateStr)),
+  date: createTimestamp(
+    new Date(dateStr.length === 10 ? dateStr + 'T12:00:00' : dateStr),
+  ),
 })
 
 const baseConfig: TDEEConfig = {
@@ -50,7 +54,7 @@ describe('useTDEE Hook', () => {
   })
 
   it('No config → returns fallback with seedTDEE based on earliest in-window weight log', () => {
-    // startingWeight = earliest log inside the 1-year window; logs arrive
+    // startingWeight = earliest log inside the selected window; logs arrive
     // newest-first, so the hook reads the last element of the filtered array
     const daysAgo = (n: number) =>
       new Date(Date.now() - n * 24 * 60 * 60 * 1000).toISOString()
@@ -91,153 +95,249 @@ describe('useTDEE Hook', () => {
     expect(result.current.weeksWithData).toBe(0)
   })
 
-  it('Single week of data → hasEnoughData = false (needs ≥2 weeks)', () => {
-    const weights = [
-      createWeightLog(80, '2026-05-04'), // Monday
-      createWeightLog(80, '2026-05-05'),
-    ]
-    const calories = [
-      createCalorieLog(2500, '2026-05-04'),
-      createCalorieLog(2500, '2026-05-05'),
-    ]
+  describe('May calendar fixtures', () => {
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date(2026, 4, 24, 12) })
+    })
+    afterEach(() => {
+      jest.useRealTimers()
+    })
+    it('Single week of data → hasEnoughData = false (needs ≥2 weeks)', () => {
+      const weights = [
+        createWeightLog(80, '2026-05-04'), // Monday
+        createWeightLog(80, '2026-05-05'),
+      ]
+      const calories = [
+        createCalorieLog(2500, '2026-05-04'),
+        createCalorieLog(2500, '2026-05-05'),
+      ]
 
-    const { result } = renderHook(() => useTDEE(weights, calories, baseConfig))
+      const { result } = renderHook(() =>
+        useTDEE(weights, calories, baseConfig),
+      )
 
-    // Just 1 week, can't calculate TDEE delta accurately, but we do get a seed TDEE
-    expect(result.current.hasEnoughData).toBe(false)
-    expect(result.current.weeksWithData).toBe(1)
-  })
+      // Just 1 week, can't calculate TDEE delta accurately, but we do get a seed TDEE
+      expect(result.current.hasEnoughData).toBe(false)
+      expect(result.current.weeksWithData).toBe(1)
+    })
 
-  it('Two+ weeks of data → hasEnoughData = true, calculated TDEE', () => {
-    const weights = [
-      // Week 1
-      createWeightLog(80, '2026-05-04'), // Monday
-      createWeightLog(80, '2026-05-06'),
-      // Week 2
-      createWeightLog(79.5, '2026-05-11'), // Next Monday
-      createWeightLog(79.5, '2026-05-13'),
-    ]
-    const calories = [
-      // Week 1
-      createCalorieLog(2500, '2026-05-04'),
-      createCalorieLog(2500, '2026-05-05'),
-      createCalorieLog(2500, '2026-05-06'),
-      createCalorieLog(2500, '2026-05-07'),
-      createCalorieLog(2500, '2026-05-08'),
-      createCalorieLog(2500, '2026-05-09'),
-      createCalorieLog(2500, '2026-05-10'),
-      // Week 2
-      createCalorieLog(2500, '2026-05-11'),
-      createCalorieLog(2500, '2026-05-12'),
-      createCalorieLog(2500, '2026-05-13'),
-      createCalorieLog(2500, '2026-05-14'),
-      createCalorieLog(2500, '2026-05-15'),
-      createCalorieLog(2500, '2026-05-16'),
-      createCalorieLog(2500, '2026-05-17'),
-    ]
+    it('Two+ weeks of data → hasEnoughData = true, calculated TDEE', () => {
+      const weights = [
+        // Week 1
+        createWeightLog(80, '2026-05-04'), // Monday
+        createWeightLog(80, '2026-05-06'),
+        // Week 2
+        createWeightLog(79.5, '2026-05-11'), // Next Monday
+        createWeightLog(79.5, '2026-05-13'),
+      ]
+      const calories = [
+        // Week 1
+        createCalorieLog(2500, '2026-05-04'),
+        createCalorieLog(2500, '2026-05-05'),
+        createCalorieLog(2500, '2026-05-06'),
+        createCalorieLog(2500, '2026-05-07'),
+        createCalorieLog(2500, '2026-05-08'),
+        createCalorieLog(2500, '2026-05-09'),
+        createCalorieLog(2500, '2026-05-10'),
+        // Week 2
+        createCalorieLog(2500, '2026-05-11'),
+        createCalorieLog(2500, '2026-05-12'),
+        createCalorieLog(2500, '2026-05-13'),
+        createCalorieLog(2500, '2026-05-14'),
+        createCalorieLog(2500, '2026-05-15'),
+        createCalorieLog(2500, '2026-05-16'),
+        createCalorieLog(2500, '2026-05-17'),
+      ]
 
-    const { result } = renderHook(() => useTDEE(weights, calories, baseConfig))
+      const { result } = renderHook(() =>
+        useTDEE(weights, calories, baseConfig),
+      )
 
-    expect(result.current.hasEnoughData).toBe(true)
-    expect(result.current.weeksWithData).toBeGreaterThanOrEqual(1) // Actually week 2 will have TDEE
-    // TDEE should be calculated
-    expect(result.current.displayTDEE).not.toBeNull()
-  })
+      expect(result.current.hasEnoughData).toBe(true)
+      expect(result.current.weeksWithData).toBeGreaterThanOrEqual(1) // Actually week 2 will have TDEE
+      // TDEE should be calculated
+      expect(result.current.displayTDEE).not.toBeNull()
+    })
 
-  it('Weekly grouping — logs spanning Mon–Sun boundary', () => {
-    // 2026-05-04 is Monday, 2026-05-10 is Sunday
-    const weights = [
-      createWeightLog(80, '2026-05-10'), // Sunday (end of week 1)
-      createWeightLog(79, '2026-05-11'), // Monday (start of week 2)
-      createWeightLog(78, '2026-05-18'), // Monday (start of week 3)
-    ]
-    const calories = [
-      createCalorieLog(2000, '2026-05-10'),
-      createCalorieLog(2000, '2026-05-11'),
-      createCalorieLog(2000, '2026-05-18'),
-    ]
+    it('Weekly grouping — logs spanning Mon–Sun boundary', () => {
+      // 2026-05-04 is Monday, 2026-05-10 is Sunday
+      const weights = [
+        createWeightLog(80, '2026-05-10'), // Sunday (end of week 1)
+        createWeightLog(79, '2026-05-11'), // Monday (start of week 2)
+        createWeightLog(78, '2026-05-18'), // Monday (start of week 3)
+      ]
+      const calories = [
+        createCalorieLog(2000, '2026-05-10'),
+        createCalorieLog(2000, '2026-05-11'),
+        createCalorieLog(2000, '2026-05-18'),
+      ]
 
-    const { result } = renderHook(() => useTDEE(weights, calories, baseConfig))
+      const { result } = renderHook(() =>
+        useTDEE(weights, calories, baseConfig),
+      )
 
-    // Should create 3 distinct weeks because of the boundaries
-    expect(result.current.weeks).toHaveLength(3)
-  })
+      // Should create 3 distinct weeks because of the boundaries
+      expect(result.current.weeks).toHaveLength(3)
+    })
 
-  it('Weekly grouping — sparse data (gaps in weight or calorie logs)', () => {
-    // Gap week in the middle
-    const weights = [
-      createWeightLog(80, '2026-05-04'), // Week 1
-      createWeightLog(79, '2026-05-18'), // Week 3
-    ]
-    const calories = [
-      createCalorieLog(2000, '2026-05-04'),
-      createCalorieLog(2000, '2026-05-18'),
-    ]
+    it('Weekly grouping — sparse data (gaps in weight or calorie logs)', () => {
+      // Gap week in the middle
+      const weights = [
+        createWeightLog(80, '2026-05-04'), // Week 1
+        createWeightLog(79, '2026-05-18'), // Week 3
+      ]
+      const calories = [
+        createCalorieLog(2000, '2026-05-04'),
+        createCalorieLog(2000, '2026-05-18'),
+      ]
 
-    const { result } = renderHook(() => useTDEE(weights, calories, baseConfig))
+      const { result } = renderHook(() =>
+        useTDEE(weights, calories, baseConfig),
+      )
 
-    // Week 1, Week 2 (empty), Week 3 should be created
-    expect(result.current.weeks).toHaveLength(3)
-    expect(result.current.weeks[1].weightDayCount).toBe(0)
-    expect(result.current.weeks[1].calorieDayCount).toBe(0)
-  })
+      // Week 1, Week 2 (empty), Week 3 should be created
+      expect(result.current.weeks).toHaveLength(3)
+      expect(result.current.weeks[1].weightDayCount).toBe(0)
+      expect(result.current.weeks[1].calorieDayCount).toBe(0)
+    })
 
-  it('Goal projection fields populated when goalWeight + goalWeeklyRate are set', () => {
-    const config: TDEEConfig = {
-      ...baseConfig,
-      goalWeight: 75,
-      goalWeeklyRate: 0.5,
-    }
+    it('Goal projection fields populated when goalWeight + goalWeeklyRate are set', () => {
+      const config: TDEEConfig = {
+        ...baseConfig,
+        goalWeight: 75,
+        goalWeeklyRate: 0.5,
+      }
 
-    const weights = [
-      createWeightLog(80, '2026-05-04'),
-      createWeightLog(79, '2026-05-11'),
-    ]
-    const calories = [
-      createCalorieLog(2000, '2026-05-04'),
-      createCalorieLog(2000, '2026-05-05'),
-      createCalorieLog(2000, '2026-05-06'),
-      createCalorieLog(2000, '2026-05-07'),
-      createCalorieLog(2000, '2026-05-08'),
-      createCalorieLog(2000, '2026-05-09'),
-      createCalorieLog(2000, '2026-05-10'),
-      createCalorieLog(2000, '2026-05-11'),
-    ]
+      const weights = [
+        createWeightLog(80, '2026-05-04'),
+        createWeightLog(79, '2026-05-11'),
+      ]
+      const calories = [
+        createCalorieLog(2000, '2026-05-04'),
+        createCalorieLog(2000, '2026-05-05'),
+        createCalorieLog(2000, '2026-05-06'),
+        createCalorieLog(2000, '2026-05-07'),
+        createCalorieLog(2000, '2026-05-08'),
+        createCalorieLog(2000, '2026-05-09'),
+        createCalorieLog(2000, '2026-05-10'),
+        createCalorieLog(2000, '2026-05-11'),
+      ]
 
-    const { result } = renderHook(() => useTDEE(weights, calories, config))
+      const { result } = renderHook(() => useTDEE(weights, calories, config))
 
-    // currentWeight should be ~79. goalWeight is 75. diff is 4kg. rate is 0.5kg/week -> ~8 weeks
-    expect(result.current.goalCalories).not.toBeNull()
-    expect(result.current.dailyDeficit).not.toBeNull()
-    expect(result.current.weeksToGoal).not.toBeNull()
-    expect(result.current.goalDate).not.toBeNull()
-  })
+      // currentWeight should be ~79. goalWeight is 75. diff is 4kg. rate is 0.5kg/week -> ~8 weeks
+      expect(result.current.goalCalories).not.toBeNull()
+      expect(result.current.dailyDeficit).not.toBeNull()
+      expect(result.current.weeksToGoal).not.toBeNull()
+      expect(result.current.goalDate).not.toBeNull()
+    })
 
-  it('Memoization — same inputs produce referentially stable result', () => {
-    const weights = [createWeightLog(80, '2026-05-04')]
-    const calories = [createCalorieLog(2500, '2026-05-04')]
+    it('Memoization — same inputs produce referentially stable result', () => {
+      const weights = [createWeightLog(80, '2026-05-04')]
+      const calories = [createCalorieLog(2500, '2026-05-04')]
 
-    const { result, rerender } = renderHook(
-      (props: {
-        weights: typeof weights
-        calories: typeof calories
-        config: typeof baseConfig
-      }) => useTDEE(props.weights, props.calories, props.config),
-      {
-        initialProps: {
-          weights,
-          calories,
-          config: baseConfig,
+      const { result, rerender } = renderHook(
+        (props: {
+          weights: typeof weights
+          calories: typeof calories
+          config: typeof baseConfig
+        }) => useTDEE(props.weights, props.calories, props.config),
+        {
+          initialProps: {
+            weights,
+            calories,
+            config: baseConfig,
+          },
         },
+      )
+
+      const initialResult = result.current
+
+      // Re-render with exact same arrays and config object references
+      rerender({ weights, calories, config: baseConfig })
+
+      expect(result.current).toBe(initialResult)
+    })
+  })
+
+  describe('strict rolling calculation window', () => {
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date(2026, 11, 18, 10) })
+    })
+    afterEach(() => {
+      jest.useRealTimers()
+    })
+    const day = (ago: number) => new Date(2026, 11, 18 - ago).toISOString()
+    const config = { ...baseConfig, goalWeight: 70, goalWeeklyRate: 0.5 }
+    it.each([4, 6, 8, 12, 16, 24])(
+      'ignores edits and deletions before the %i-week boundary, even with gaps',
+      (size) => {
+        const firstExcluded = size * 7
+        const snapshot = (extra: number[]) => {
+          const days = [0, 3, 8, firstExcluded - 3]
+          const weights = [
+            ...days.map((n) => createWeightLog(75 + n / 100, day(n))),
+            ...extra.map((n) => createWeightLog(120, day(n))),
+          ]
+          const calories = [
+            ...days.map((n) => createCalorieLog(2200, day(n))),
+            ...extra.map((n) => createCalorieLog(5000, day(n))),
+          ]
+          const { result } = renderHook(() =>
+            useTDEE(weights, calories, {
+              ...config,
+              smoothingWindowWeeks: size,
+            }),
+          )
+          const { weeks, archivedWeeks, ...live } = result.current
+          expect(weeks.length).toBeGreaterThan(0)
+          expect(archivedWeeks).toEqual([])
+          expect(live.goalCalories).not.toBeNull()
+          expect(live.windowStart).toEqual(new Date(day(firstExcluded - 1)))
+          expect(live.loggedDays).toBe(4)
+          return live
+        }
+        const clean = snapshot([])
+        expect(snapshot([firstExcluded, firstExcluded + 1, 207])).toEqual(clean)
+        expect(snapshot([firstExcluded + 5, 200, -1])).toEqual(clean)
       },
     )
 
-    const initialResult = result.current
+    it('includes midnight on day 56 and recalculates when switching windows without shortening history', () => {
+      const weights = [6, 13, 55, 56].map((n) => createWeightLog(75, day(n)))
+      const calories = [6, 13, 55, 56].map((n) =>
+        createCalorieLog(n < 55 ? 2100 : 3000, day(n)),
+      )
+      const { result, rerender } = renderHook(
+        (size: number) =>
+          useTDEE(weights, calories, { ...config, smoothingWindowWeeks: size }),
+        { initialProps: 8 },
+      )
+      expect(result.current.loggedDays).toBe(3)
+      expect(result.current.currentTDEE).toBe(2400)
+      const count = result.current.weeks.length
+      const goal = result.current.goalCalories
+      rerender(4)
+      expect(result.current.loggedDays).toBe(2)
+      expect(result.current.currentTDEE).toBe(2100)
+      expect(result.current.goalCalories).not.toBe(goal)
+      expect(result.current.weeks).toHaveLength(count)
+    })
 
-    // Re-render with exact same arrays and config object references
-    rerender({ weights, calories, config: baseConfig })
-
-    expect(result.current).toBe(initialResult)
+    it('does not revive stale estimates or a seed if all logs have expired', () => {
+      const { result } = renderHook(() =>
+        useTDEE(
+          [createWeightLog(75, day(56))],
+          [createCalorieLog(2500, day(56))],
+          { ...config, smoothingWindowWeeks: 8 },
+        ),
+      )
+      expect(result.current.currentTDEE).toBeNull()
+      expect(result.current.currentWeight).toBeNull()
+      expect(result.current.seedTDEE).toBe(0)
+      expect(result.current.goalCalories).toBeNull()
+      expect(result.current.hasEnoughData).toBe(false)
+    })
   })
 
   it('Filters data to most recent year for performance', () => {

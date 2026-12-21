@@ -6,6 +6,7 @@
 // date, so a demo run on any day shows the same records, and the agent's playbooks can name
 // them (Bench Press tops out at 82.5 kg, Back Squat at 110 kg). Which weekdays carry which
 // routine does follow the calendar, as a real Push/Pull/Legs/Upper/Lower week would.
+import { DEFAULT_SMOOTHING_WEEKS } from '../modules/tdeeCalculator'
 import { Timestamp } from 'firebase/firestore'
 import { Platform } from 'react-native'
 import type {
@@ -446,7 +447,7 @@ export function buildDemoData(now: Date): DemoData {
     tdeeConfig: {
       weightUnit: 'kg',
       energyUnit: 'cal',
-      smoothingWindowWeeks: 12,
+      smoothingWindowWeeks: DEFAULT_SMOOTHING_WEEKS,
       goalWeight: 80,
       goalWeeklyRate: 0.25,
     },

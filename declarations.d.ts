@@ -109,7 +109,7 @@ export interface TDEEConfig {
   legacyEnergyUnit?: 'cal' | 'kj'
   weightUnit: 'lb' | 'kg'
   energyUnit: 'cal' | 'kj'
-  smoothingWindowWeeks: number // default 12
+  smoothingWindowWeeks: number // trailing weeks, default 8
   goalWeight?: number | null
   goalWeeklyRate?: number | null // lb or kg per week
 }

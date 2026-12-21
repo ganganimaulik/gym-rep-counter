@@ -32,6 +32,11 @@ import { Picker } from '@react-native-picker/picker'
 
 import type { User as FirebaseUser } from 'firebase/auth'
 import type { TDEEConfig, WeightLog, CalorieLog } from '../declarations'
+import {
+  calculationWeeks,
+  DEFAULT_SMOOTHING_WEEKS,
+  TDEE_WINDOW_OPTIONS,
+} from '../modules/tdeeCalculator'
 import { useTDEE } from '../hooks/useTDEE'
 import { DataHook } from '../hooks/useData'
 import { globalStyles } from '../utils/globalStyles'
@@ -145,6 +150,44 @@ const HistoryPager: React.FC<HistoryPagerProps> = ({
   )
 }
 
+function CalculationWindow({
+  value,
+  onChange,
+}: {
+  value: number
+  onChange: (weeks: number) => void
+}) {
+  const options = TDEE_WINDOW_OPTIONS.includes(value)
+    ? TDEE_WINDOW_OPTIONS
+    : [...TDEE_WINDOW_OPTIONS, value].sort((a, b) => a - b)
+  return (
+    <StyledView className="my-3">
+      <StyledText className="text-zinc-400 text-xs font-bold mb-2">
+        Calculation window · {value} weeks
+      </StyledText>
+      <StyledView className="flex-row rounded-xl bg-zinc-950 p-1">
+        {options.map((weeks) => (
+          <StyledTouchableOpacity
+            key={weeks}
+            testID={`tdee-window-${weeks}`}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: weeks === value }}
+            accessibilityLabel={`${weeks} weeks`}
+            onPress={() => {
+              if (weeks !== value) onChange(weeks)
+            }}
+            className={`flex-1 items-center rounded-lg py-3 ${weeks === value ? 'bg-emerald-700' : ''}`}>
+            <StyledText
+              className={`font-bold text-sm ${weeks === value ? 'text-white' : 'text-zinc-400'}`}>
+              {weeks}
+            </StyledText>
+          </StyledTouchableOpacity>
+        ))}
+      </StyledView>
+    </StyledView>
+  )
+}
+
 const TDEEScreen: React.FC<TDEEScreenProps> = ({
   user,
   dataHook,
@@ -170,6 +213,9 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
   // ── Setup state ──
   const [setupWeightUnit, setSetupWeightUnit] = useState<'kg' | 'lb'>('kg')
   const [setupEnergyUnit, setSetupEnergyUnit] = useState<'cal' | 'kj'>('cal')
+
+  const [setupWeeks, setSetupWeeks] = useState(DEFAULT_SMOOTHING_WEEKS)
+  const selectedWeeks = calculationWeeks(tdeeConfig?.smoothingWindowWeeks)
 
   // ── Unit settings state ──
   const [unitExpanded, setUnitExpanded] = useState(false)
@@ -297,7 +343,12 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
       setSetupWeightUnit(tdeeConfig.weightUnit ?? 'kg')
       setSetupEnergyUnit(tdeeConfig.energyUnit ?? 'cal')
     }
-  }, [tdeeConfig])
+  }, [
+    tdeeConfig?.goalWeight,
+    tdeeConfig?.goalWeeklyRate,
+    tdeeConfig?.weightUnit,
+    tdeeConfig?.energyUnit,
+  ])
 
   // ── Handlers ──
 
@@ -305,11 +356,11 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
     const config: TDEEConfig = {
       weightUnit: setupWeightUnit,
       energyUnit: setupEnergyUnit,
-      smoothingWindowWeeks: 12,
+      smoothingWindowWeeks: setupWeeks,
     }
 
     await saveTDEEConfig(config, user)
-  }, [setupWeightUnit, setupEnergyUnit, saveTDEEConfig, user])
+  }, [setupWeightUnit, setupEnergyUnit, setupWeeks, saveTDEEConfig, user])
 
   const handleSaveGoals = useCallback(async () => {
     if (!tdeeConfig) return
@@ -511,6 +562,7 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
             </Picker>
           </StyledView>
 
+          <CalculationWindow value={setupWeeks} onChange={setSetupWeeks} />
           <StyledTouchableOpacity
             onPress={handleStartTracking}
             activeOpacity={0.85}
@@ -543,6 +595,21 @@ const TDEEScreen: React.FC<TDEEScreenProps> = ({
               {energyLabel}/Day
             </StyledText>
           </StyledView>
+
+          <CalculationWindow
+            value={selectedWeeks}
+            onChange={(weeks) => {
+              if (tdeeConfig)
+                void saveTDEEConfig(
+                  { ...tdeeConfig, smoothingWindowWeeks: weeks },
+                  user,
+                )
+            }}
+          />
+          <StyledText className="text-center text-xs text-zinc-400">
+            {formatWeekRange(tdeeData.windowStart, tdeeData.windowEnd)} ·{' '}
+            {tdeeData.loggedDays}/{selectedWeeks * 7} days with both logs
+          </StyledText>
 
           {/* Mini stats row */}
           <StyledView className="flex-row justify-between items-center pt-3 mt-2 border-t border-zinc-800/80">
