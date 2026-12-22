@@ -39,7 +39,9 @@ test('settings protect a draft on back and tab changes', async ({ page }) => {
   await page.getByText('Keep editing').click()
   await expect(rest).toHaveValue('123')
   await page.getByTestId('tab-journal').click()
-  await page.getByText('Discard changes').click()
+  await page
+    .getByRole('button', { name: 'Discard changes', exact: true })
+    .click()
   await page.getByText('Add first note').click()
   await expect(page.getByText('New Note')).toBeVisible()
   await page.getByText('Cancel').click()
