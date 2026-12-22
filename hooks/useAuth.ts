@@ -8,6 +8,7 @@ import {
   signInWithPopup,
 } from 'firebase/auth'
 import { Platform } from 'react-native'
+import { disablePush } from '../utils/webPush'
 import { auth } from '../utils/firebase' // Assuming firebase is configured and exported from this path
 
 // Interfaces
@@ -116,6 +117,10 @@ export const useAuth = (
     try {
       // Clear this account's cached data before the auth state flips to
       // null, so the guest reload (and any future sign-in) can't read it.
+      if (Platform.OS === 'web')
+        await disablePush().catch(() =>
+          console.warn('Could not unsubscribe from push'),
+        )
       await onSignOutRef.current?.()
       if (Platform.OS === 'web' && process.env.EXPO_PUBLIC_PLAYWRIGHT === '1') {
         localStorage.removeItem('PLAYWRIGHT_MOCK_USER')

@@ -505,7 +505,24 @@ const App: React.FC = () => {
   }, [])
 
   useEffect(() => {
-    if (Platform.OS === 'web') return
+    if (Platform.OS === 'web') {
+      const open = (screen: unknown) => {
+        if (screen === 'workout' || screen === 'today')
+          navigateRef.current(screen)
+      }
+      const url = new URL(window.location.href)
+      if (url.searchParams.has('reminder')) {
+        open(url.searchParams.get('reminder'))
+        url.searchParams.delete('reminder')
+        window.history.replaceState(window.history.state, '', url)
+      }
+      const onMessage = (event: MessageEvent) => {
+        if (event.data?.type === 'open-reminder') open(event.data.screen)
+      }
+      navigator.serviceWorker?.addEventListener('message', onMessage)
+      return () =>
+        navigator.serviceWorker?.removeEventListener('message', onMessage)
+    }
     return listenForStatReminders(() => navigateRef.current('today'))
   }, [])
 
@@ -567,10 +584,20 @@ const App: React.FC = () => {
   )
 
   useEffect(() => {
-    if (!workoutsLoaded || Platform.OS === 'web') return
-    // The scheduler gates daily stats separately from bedtime reminders.
-    setupReminders(settings, weightLogs, calorieLogs, journalEntries)
+    if (!workoutsLoaded) return
+    const refresh = () => {
+      void setupReminders(settings, weightLogs, calorieLogs, journalEntries)
+    }
+    refresh()
+    if (Platform.OS !== 'web') return
+    window.addEventListener('push-enabled', refresh)
+    window.addEventListener('online', refresh)
+    return () => {
+      window.removeEventListener('push-enabled', refresh)
+      window.removeEventListener('online', refresh)
+    }
   }, [
+    user?.uid,
     settings.statRemindersEnabled,
     settings.statRemindersSleepStart,
     settings.statRemindersSleepEnd,

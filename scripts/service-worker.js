@@ -50,3 +50,35 @@ self.addEventListener('fetch', (event) => {
     )
   }
 })
+
+self.addEventListener('push', (event) => {
+  let message
+  try {
+    message = event.data?.json()
+  } catch {
+    /* Always display an incoming push. */
+  }
+  const { title, body, kind } = message || {}
+  event.waitUntil(
+    self.registration.showNotification(title || 'Rep Counter', {
+      body: body || 'Open Rep Counter for your reminder.',
+      icon: '/icon-192.png',
+      tag: 'rep-counter-' + (kind || 'reminder'),
+      data: { screen: kind === 'rest' ? 'workout' : 'today' },
+    }),
+  )
+})
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const screen =
+    event.notification.data?.screen === 'workout' ? 'workout' : 'today'
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window' }).then(async (windows) => {
+      const client = windows.find((w) => new URL(w.url).pathname === '/')
+      if (!client) return self.clients.openWindow('/?reminder=' + screen)
+      client.postMessage({ type: 'open-reminder', screen })
+      return client.focus()
+    }),
+  )
+})

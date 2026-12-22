@@ -1,3 +1,4 @@
+import { syncPush } from './webPush'
 import * as Notifications from 'expo-notifications'
 import { Platform } from 'react-native'
 
@@ -29,7 +30,13 @@ export async function scheduleRestEndNotification({
   set,
   totalSets,
 }: RestEndNotificationOptions) {
-  if (Platform.OS === 'web') return
+  if (Platform.OS === 'web')
+    return syncPush(
+      'rest',
+      secondsFromNow > 0
+        ? [{ kind: 'rest', at: Math.round(Date.now() + secondsFromNow * 1000) }]
+        : [],
+    )
   const token = ++opToken
 
   await cancelPending()
@@ -66,7 +73,7 @@ export async function scheduleRestEndNotification({
 }
 
 export async function cancelRestEndNotification() {
-  if (Platform.OS === 'web') return
+  if (Platform.OS === 'web') return syncPush('rest', [])
   opToken++
   await cancelPending()
 }

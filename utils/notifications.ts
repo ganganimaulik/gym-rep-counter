@@ -1,3 +1,6 @@
+import { Platform } from 'react-native'
+import { optedIn, syncPush, type PushEventTime } from './webPush'
+import { auth } from './firebase'
 import * as Notifications from 'expo-notifications'
 import { WeightLog, CalorieLog, JournalEntry } from '../declarations'
 import { Settings } from '../hooks/useData'
@@ -60,42 +63,11 @@ export async function setupReminders(
   const isAborted = () => runId !== activeRunId
 
   try {
-    // 1. Check permissions
-    const { status: existingStatus } = await Notifications.getPermissionsAsync()
-    if (isAborted()) return
-
-    let finalStatus = existingStatus
-    if (existingStatus !== 'granted') {
-      const { status } = await Notifications.requestPermissionsAsync()
-      if (isAborted()) return
-      finalStatus = status
-    }
-    if (finalStatus !== 'granted') {
-      return
-    }
-
-    // 2. Configure foreground handler. Rest-end alerts are silenced while the
-    // app is foregrounded — the in-app timer and voice cue already cover it.
-    Notifications.setNotificationHandler({
-      handleNotification: async (notification) => {
-        const isRestEnd =
-          notification?.request?.content?.data?.type ===
-          REST_END_NOTIFICATION_TYPE
-        return {
-          shouldShowAlert: !isRestEnd,
-          shouldPlaySound: !isRestEnd,
-          shouldSetBadge: false,
-          shouldShowBanner: !isRestEnd,
-          shouldShowList: !isRestEnd,
-        }
-      },
-    })
-
-    // 3. Cancel existing reminders (keeps any pending rest-end alert)
-    await cancelReminderNotifications(runId)
-    if (isAborted()) return
-
-    // 4. Get the user's configured quiet window. This is always explicit:
+    const web = Platform.OS === 'web'
+    if (web && !optedIn(auth?.currentUser?.uid)) return
+    const events: PushEventTime[] = []
+    if (!web && !(await prepareNativeReminders(runId, isAborted))) return
+    // Get the user's configured quiet window. This is always explicit:
     // auto-detection was removed because app-activity timestamps are far too
     // sparse to locate a sleep window, and a wrong guess inverts the window.
     const sleepStart = settings.statRemindersSleepStart ?? 23
@@ -138,6 +110,10 @@ export async function setupReminders(
           if (hour === evening && !calorieDays.has(key))
             missing.push('calories')
           if (!missing.length) continue
+          if (web) {
+            events.push({ kind: 'stats', at: date.getTime() })
+            continue
+          }
           try {
             await scheduleReminder(
               {
@@ -171,7 +147,9 @@ export async function setupReminders(
       settings.supplementSuggestions || [],
       journalEntries,
       isAborted,
+      web ? events : undefined,
     )
+    if (web && !isAborted()) await syncPush('daily', events)
   } catch (e) {
     console.error('Error in setupReminders:', e)
   }
@@ -191,6 +169,7 @@ async function scheduleBedtimeReminders(
   supplementSuggestions: NonNullable<Settings['supplementSuggestions']>,
   journalEntries: JournalEntry[],
   isAborted: () => boolean,
+  events?: PushEventTime[],
 ): Promise<number> {
   // If no supplements have schedules set, we still remind about journal entries
   const reminderHour = (sleepStartHour - 4 + 24) % 24
@@ -238,6 +217,10 @@ async function scheduleBedtimeReminders(
       continue
     }
 
+    if (events) {
+      events.push({ kind: 'evening', at: targetDate.getTime() })
+      continue
+    }
     try {
       await scheduleReminder(
         {
@@ -264,4 +247,43 @@ async function scheduleBedtimeReminders(
 
 export async function cancelAllReminders() {
   await cancelReminderNotifications(++activeRunId)
+}
+
+async function prepareNativeReminders(runId: number, isAborted: () => boolean) {
+  // 1. Check permissions
+  const { status: existingStatus } = await Notifications.getPermissionsAsync()
+  if (isAborted()) return false
+
+  let finalStatus = existingStatus
+  if (existingStatus !== 'granted') {
+    const { status } = await Notifications.requestPermissionsAsync()
+    if (isAborted()) return false
+    finalStatus = status
+  }
+  if (finalStatus !== 'granted') {
+    return false
+  }
+
+  // 2. Configure foreground handler. Rest-end alerts are silenced while the
+  // app is foregrounded — the in-app timer and voice cue already cover it.
+  Notifications.setNotificationHandler({
+    handleNotification: async (notification) => {
+      const isRestEnd =
+        notification?.request?.content?.data?.type ===
+        REST_END_NOTIFICATION_TYPE
+      return {
+        shouldShowAlert: !isRestEnd,
+        shouldPlaySound: !isRestEnd,
+        shouldSetBadge: false,
+        shouldShowBanner: !isRestEnd,
+        shouldShowList: !isRestEnd,
+      }
+    },
+  })
+
+  // 3. Cancel existing reminders (keeps any pending rest-end alert)
+  await cancelReminderNotifications(runId)
+  if (isAborted()) return false
+
+  return true
 }

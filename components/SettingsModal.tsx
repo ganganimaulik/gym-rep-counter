@@ -12,6 +12,7 @@ import {
 import { styled } from 'nativewind'
 import Slider from '@react-native-community/slider'
 import { GoogleSigninButton } from '@react-native-google-signin/google-signin'
+import WebPushSettings from './WebPushSettings'
 import Action from './Action'
 import { Bell } from 'lucide-react-native'
 import SyncStatus from './SyncStatus'
@@ -436,6 +437,9 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
               </StyledText>
               <Bell color="#818cf8" size={14} />
             </StyledView>
+            {Platform.OS === 'web' && !DEMO_MODE && (
+              <WebPushSettings key={user?.uid} uid={user?.uid} />
+            )}
             <StyledView className="flex-row justify-between items-center py-2.5">
               <StyledView className="flex-1 pr-4">
                 <StyledText className="text-sm font-bold text-zinc-300">

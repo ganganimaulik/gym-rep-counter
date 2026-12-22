@@ -9,6 +9,7 @@ on:
       - 'utils/**'
       - 'modules/**'
       - 'e2e/**'
+      - 'functions/**'
       - 'scripts/build-pwa.js'
       - 'scripts/service-worker.js'
       - 'assets/icon.png'
@@ -29,6 +30,7 @@ on:
       - 'utils/**'
       - 'modules/**'
       - 'e2e/**'
+      - 'functions/**'
       - 'scripts/build-pwa.js'
       - 'scripts/service-worker.js'
       - 'assets/icon.png'
@@ -71,6 +73,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Test push sender
+        run: npm ci --prefix functions && node --test functions/push.test.cjs
 
       - name: Get Playwright version
         id: playwright-version

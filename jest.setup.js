@@ -12,6 +12,12 @@ jest.mock('firebase/auth', () => {
   }
 })
 
+jest.mock('firebase/functions', () => ({
+  getFunctions: jest.fn(),
+  httpsCallable: jest.fn(),
+  connectFunctionsEmulator: jest.fn(),
+}))
+
 jest.mock('firebase/app', () => {
   return {
     initializeApp: jest.fn(),

@@ -8,6 +8,8 @@ Supported platforms: **iOS** (native build with Live Activity), **Android** (nat
 
 Open the HTTPS site while online and choose **Install app** in Chrome or **Share → Add to Home Screen** in Safari on iPhone. After the first load finishes, you can reopen the app and run the workout timer offline. Sign-in and cloud sync need a connection.
 
+For push notifications on iOS 16.4 or later, open the Home Screen app, sign in with Google, then choose **Settings → Reminders → Enable notifications** and allow the prompt. You should receive a test alert. Rest, daily stats and evening reminders need internet access and the [Firebase push backend](functions/README.md). Reopen the app at least every ten days to refresh reminders.
+
 To test locally, run `npm run build:web` followed by `npx http-server dist -p 8081` and open http://localhost:8081. The service worker is only included in the production web export. Use a separate port or browser profile for Metro development.
 
 ---
