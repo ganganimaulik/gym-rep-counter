@@ -42,7 +42,7 @@ async function buildPwa(dir) {
     <link rel="icon" href="/icon-192.png" />
     <script>
       if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('/sw.js').catch(console.error)
+        navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(console.error)
       }
     </script>`,
   )

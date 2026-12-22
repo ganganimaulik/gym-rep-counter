@@ -1642,6 +1642,7 @@ const App: React.FC = () => {
             visible={true}
             onClose={() => navigate('today')}
             onDirtyChange={setSettingsDirty}
+            timerActive={isRunning || isPaused || isResting || savingQuick}
             settings={settings}
             onSave={handleSaveSettings}
             onGoogleButtonPress={onGoogleButtonPress}

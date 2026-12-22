@@ -75,3 +75,29 @@ test('push displays a rest alert and the tap opens Workout', async ({
     'true',
   )
 })
+
+test('Reload preserves unsaved edits and retries after going offline', async ({
+  page,
+  context,
+}) => {
+  test.skip(!process.env.CI, 'Run against the static export with CI=1')
+  await page.goto('/')
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const reload = page.getByTestId('pwa-reload')
+  const countdown = page.getByTestId('setting-countdown')
+  const original = await countdown.inputValue()
+  await countdown.fill(String(Number(original) + 1))
+  await expect(reload).toBeDisabled()
+  await countdown.fill(original)
+  await expect(reload).toBeEnabled()
+  await context.setOffline(true)
+  await reload.click()
+  await expect(page.getByText(/Could not check for updates/)).toBeVisible()
+  await context.setOffline(false)
+  await Promise.all([
+    page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame()),
+    reload.click(),
+  ])
+  await expect(page.getByTestId('tab-today')).toBeVisible()
+})

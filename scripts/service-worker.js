@@ -12,7 +12,13 @@ self.addEventListener('install', (event) => {
   )
 })
 
-// Wait for open workouts to close before retiring their assets.
+// Keep automatic updates waiting until the app closes. Only the window
+// requesting an immediate update reloads when activation finishes.
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'activate-update')
+    event.waitUntil(self.skipWaiting())
+})
+
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
@@ -38,7 +44,7 @@ self.addEventListener('fetch', (event) => {
     ['/', '/index.html'].includes(url.pathname)
   ) {
     event.respondWith(
-      fetch(request).catch(() =>
+      fetch(request, { cache: 'no-cache' }).catch(() =>
         caches.match('/index.html', { cacheName: version }),
       ),
     )

@@ -12,6 +12,7 @@ import {
 import { styled } from 'nativewind'
 import Slider from '@react-native-community/slider'
 import { GoogleSigninButton } from '@react-native-google-signin/google-signin'
+import PwaReload from './PwaReload'
 import WebPushSettings from './WebPushSettings'
 import Action from './Action'
 import { Bell } from 'lucide-react-native'
@@ -31,6 +32,7 @@ const StyledTouchableOpacity = styled(TouchableOpacity)
 const StyledScrollView = styled(ScrollView)
 
 interface SettingsModalProps {
+  timerActive?: boolean
   visible: boolean
   onClose: () => void
   onDirtyChange?: (dirty: boolean) => void
@@ -43,6 +45,7 @@ interface SettingsModalProps {
 }
 
 const SettingsModal: React.FC<SettingsModalProps> = ({
+  timerActive,
   visible,
   onClose,
   onDirtyChange,
@@ -255,6 +258,21 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {/* Sync Status Info */}
           <SyncStatus user={user} />
+
+          {Platform.OS === 'web' &&
+            !__DEV__ &&
+            !DEMO_MODE &&
+            'serviceWorker' in navigator && (
+              <PwaReload
+                blocked={
+                  timerActive
+                    ? 'Finish your timer before reloading.'
+                    : dirty
+                      ? 'Save or discard changes before reloading.'
+                      : undefined
+                }
+              />
+            )}
 
           {/* Interval Settings Grid */}
           <StyledView className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 shadow-xl">
