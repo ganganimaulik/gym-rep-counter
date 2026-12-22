@@ -10,7 +10,7 @@ import {
   ActivityIndicator,
 } from 'react-native'
 import { styled } from 'nativewind'
-import { updatePwa } from '../utils/updatePwa'
+import { updatePwa, watchPwaUpdates } from '../utils/updatePwa'
 import Action from './Action'
 
 const Box = styled(View)
@@ -34,6 +34,22 @@ export default function PwaReload({
         ? 'Save or clear your check-in before reloading.'
         : 'Save or discard changes before reloading.'
       : undefined
+  const [available, setAvailable] = useState(false)
+  useEffect(() => {
+    if (
+      Platform.OS !== 'web' ||
+      __DEV__ ||
+      DEMO_MODE ||
+      !('serviceWorker' in navigator)
+    )
+      return
+    const version = document.querySelector<HTMLMetaElement>(
+      'meta[name="pwa-version"]',
+    )?.content
+    if (!version) return
+    return watchPwaUpdates(version, setAvailable)
+  }, [])
+
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState('')
 
@@ -73,13 +89,7 @@ export default function PwaReload({
     }
   }, [compact, error])
 
-  if (
-    Platform.OS !== 'web' ||
-    __DEV__ ||
-    DEMO_MODE ||
-    !('serviceWorker' in navigator)
-  )
-    return null
+  if (!available) return null
 
   function reload() {
     if (!navigator.onLine) {
@@ -115,7 +125,7 @@ export default function PwaReload({
         <Label
           className="text-xs text-zinc-400 mt-1"
           accessibilityLiveRegion="polite">
-          {blocked || error || 'Reload to get the latest version.'}
+          {blocked || error || 'A new version is ready.'}
         </Label>
       </Box>
       <Action

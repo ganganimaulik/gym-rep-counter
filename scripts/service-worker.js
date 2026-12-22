@@ -15,6 +15,8 @@ self.addEventListener('install', (event) => {
 // Keep automatic updates waiting until the app closes. Only the window
 // requesting an immediate update reloads when activation finishes.
 self.addEventListener('message', (event) => {
+  if (event.data?.type === 'get-version')
+    event.source?.postMessage({ type: 'pwa-version', version })
   if (event.data?.type === 'activate-update')
     event.waitUntil(self.skipWaiting())
 })

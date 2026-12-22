@@ -34,3 +34,66 @@ export async function updatePwa(container: ServiceWorkerContainer) {
     check()
   })
 }
+
+// A network navigation can already be showing the waiting worker's release.
+// Ask the installed worker for its build ID before offering a reload.
+export function watchPwaUpdates(
+  version: string,
+  setAvailable: (ready: boolean) => void,
+) {
+  const container = navigator.serviceWorker
+  let disposed = false
+  let cleanup: (() => void) | undefined
+  container.ready.then((registration) => {
+    if (disposed) return
+    let candidate: ServiceWorker | null = null
+    const onVersion = (event: MessageEvent) => {
+      if (
+        event.data?.type === 'pwa-version' &&
+        event.source === candidate &&
+        typeof event.data.version === 'string'
+      ) {
+        setAvailable(event.data.version !== version)
+      }
+    }
+    const inspect = () => {
+      const worker = registration.installing ?? registration.waiting
+      if (worker !== candidate) {
+        candidate?.removeEventListener('statechange', inspect)
+        candidate = worker
+        candidate?.addEventListener('statechange', inspect)
+        setAvailable(false)
+      }
+      if (worker?.state === 'installed' && registration.active)
+        worker.postMessage({ type: 'get-version' })
+    }
+    const check = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        navigator.onLine &&
+        !registration.installing
+      ) {
+        registration.update().catch(() => {}) // Keep the current version on network failure.
+      }
+    }
+    container.addEventListener('message', onVersion)
+    registration.addEventListener('updatefound', inspect)
+    document.addEventListener('visibilitychange', check)
+    window.addEventListener('online', check)
+    const timer = setInterval(check, 15 * 60 * 1000)
+    inspect()
+    check()
+    cleanup = () => {
+      clearInterval(timer)
+      candidate?.removeEventListener('statechange', inspect)
+      container.removeEventListener('message', onVersion)
+      registration.removeEventListener('updatefound', inspect)
+      document.removeEventListener('visibilitychange', check)
+      window.removeEventListener('online', check)
+    }
+  })
+  return () => {
+    disposed = true
+    cleanup?.()
+  }
+}

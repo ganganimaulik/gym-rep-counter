@@ -1,3 +1,4 @@
+import { createServer } from 'node:http'
 import { test, expect } from '@playwright/test'
 
 test('the installed web app can start a workout offline', async ({
@@ -76,48 +77,85 @@ test('push displays a rest alert and the tap opens Workout', async ({
   )
 })
 
-test('Reload preserves unsaved edits and retries after going offline', async ({
+// Serve two releases from one origin without changing the shared export.
+test('Reload only appears for a downloaded update and disappears after activation', async ({
   page,
   context,
+  baseURL,
 }) => {
   test.skip(!process.env.CI, 'Run against the static export with CI=1')
-  await page.goto('/')
-  await page.waitForFunction(() => !!navigator.serviceWorker.controller)
-  await page.getByRole('button', { name: 'Settings' }).click()
-  const reload = page.getByTestId('pwa-reload')
-  const countdown = page.getByTestId('setting-countdown')
-  const original = await countdown.inputValue()
-  await countdown.fill(String(Number(original) + 1))
-  await expect(reload).toBeDisabled()
-  await countdown.fill(original)
-  await expect(reload).toBeEnabled()
-  await context.setOffline(true)
-  await reload.click()
-  await expect(page.getByText(/Could not check for updates/)).toBeVisible()
-  await context.setOffline(false)
-  await Promise.all([
-    page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame()),
-    reload.click(),
-  ])
-  await expect(page.getByTestId('tab-today')).toBeVisible()
-})
-
-test('Today has a Reload shortcut that protects a check-in draft', async ({
-  page,
-}) => {
-  test.skip(!process.env.CI, 'Run against the static export with CI=1')
-  await page.goto('/')
-  await page.waitForFunction(() => !!navigator.serviceWorker.controller)
-  const reload = page.getByRole('button', { name: 'Reload', exact: true })
-  await expect(reload).toBeInViewport()
-  const weight = page.getByTestId('today-weight')
-  await weight.fill('76')
-  await expect(reload).toBeDisabled()
-  await weight.fill('')
-  await expect(reload).toBeEnabled()
-  await Promise.all([
-    page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame()),
-    reload.click(),
-  ])
-  await expect(reload).toBeVisible()
+  let nextRelease = false
+  const server = createServer(async (req, res) => {
+    const path = req.url || '/'
+    const response = await fetch(baseURL + path)
+    res.setHeader(
+      'Content-Type',
+      response.headers.get('content-type') || 'application/octet-stream',
+    )
+    res.setHeader('Cache-Control', 'no-store')
+    const bytes = Buffer.from(await response.arrayBuffer())
+    res.writeHead(response.status)
+    if (nextRelease && ['/', '/index.html', '/sw.js'].includes(path))
+      res.end(
+        bytes
+          .toString()
+          .replace(/rep-counter-[a-f0-9]{64}/g, 'rep-counter-next'),
+      )
+    else res.end(bytes)
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  try {
+    const address = server.address()
+    if (!address || typeof address === 'string')
+      throw new Error('Missing test port')
+    await page.goto(`http://127.0.0.1:${address.port}/`)
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+    const reload = page.getByTestId('pwa-reload')
+    await expect(page.getByTestId('today-weight')).toBeVisible()
+    await expect(reload).toHaveCount(0)
+    await page.getByTestId('open-settings').click()
+    await expect(page.getByTestId('setting-countdown')).toBeVisible()
+    await expect(reload).toHaveCount(0)
+    await page.getByText('Back to Today').click()
+    await expect(page.getByTestId('today-weight')).toBeVisible()
+    nextRelease = true
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await expect(reload).toBeInViewport()
+    const weight = page.getByTestId('today-weight')
+    await weight.fill('76')
+    await expect(reload).toBeDisabled()
+    await weight.fill('')
+    await expect(reload).toBeEnabled()
+    await page.getByTestId('open-settings').click()
+    const countdown = page.getByTestId('setting-countdown')
+    const original = await countdown.inputValue()
+    await countdown.fill(String(Number(original) + 1))
+    await expect(reload).toBeDisabled()
+    await countdown.fill(original)
+    await expect(reload).toBeEnabled()
+    await context.setOffline(true)
+    await reload.click()
+    await expect(page.getByText(/Could not check for updates/)).toBeVisible()
+    await context.setOffline(false)
+    await page.getByText('Back to Today').click()
+    await expect(weight).toBeVisible()
+    await Promise.all([
+      page.waitForEvent(
+        'framenavigated',
+        (frame) => frame === page.mainFrame(),
+      ),
+      reload.click(),
+    ])
+    await expect(page.locator('meta[name="pwa-version"]')).toHaveAttribute(
+      'content',
+      'rep-counter-next',
+    )
+    await expect(weight).toBeVisible()
+    await expect(reload).toHaveCount(0)
+    await page.getByTestId('open-settings').click()
+    await expect(countdown).toBeVisible()
+    await expect(reload).toHaveCount(0)
+  } finally {
+    server.close()
+  }
 })

@@ -63,7 +63,15 @@ async function buildPwa(dir) {
     hash.update(url).update(readFileSync(join(dir, file)))
     return url
   })
-  const config = `const version = 'rep-counter-${hash.digest('hex')}'\nconst files = ${JSON.stringify(urls)}\n`
+  const version = `rep-counter-${hash.digest('hex')}`
+  writeFileSync(
+    index,
+    html.replace(
+      '</head>',
+      `<meta name="pwa-version" content="${version}" /></head>`,
+    ),
+  )
+  const config = `const version = '${version}'\nconst files = ${JSON.stringify(urls)}\n`
   writeFileSync(join(dir, 'sw.js'), config + worker)
 }
 
