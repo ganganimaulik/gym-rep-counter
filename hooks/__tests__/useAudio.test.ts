@@ -236,6 +236,25 @@ describe('useAudio Hook', () => {
 
     afterEach(() => setPlatform('ios'))
 
+    it('keeps web startup silent and speaks cues without a media loop', async () => {
+      setPlatform('web')
+      const { result, unmount } = await renderAndWait()
+      expect(Speech.getAvailableVoicesAsync).not.toHaveBeenCalled()
+      expect(Speech.speak).not.toHaveBeenCalled()
+
+      act(() => result.current.setAudioSessionMode('keepAlive'))
+      await flushSessionUpdate()
+      act(() => {
+        result.current.setAudioSessionMode('ducking')
+        result.current.queueSpeak('Go!')
+      })
+      await flushSessionUpdate()
+      expect(Speech.speak).toHaveBeenCalledWith('Go!', expect.anything())
+      unmount()
+      expect(Audio.setAudioModeAsync).not.toHaveBeenCalled()
+      expect(Audio.Sound.createAsync).not.toHaveBeenCalled()
+    })
+
     it('leaves other apps alone on startup', async () => {
       await renderAndWait()
       const loop = await silentLoop()

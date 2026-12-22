@@ -97,7 +97,10 @@ export const useAudio = (settings: Settings): AudioHandler => {
   const utterancesInFlightRef = useRef(0)
   const duckReleaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const findFemaleVoice = async () => {
+  const voiceLookupStarted = useRef(false)
+  const findFemaleVoice = useCallback(async () => {
+    if (voiceLookupStarted.current) return
+    voiceLookupStarted.current = true
     try {
       const voices = await Speech.getAvailableVoicesAsync()
       if (voices.length === 0) {
@@ -141,7 +144,7 @@ export const useAudio = (settings: Settings): AudioHandler => {
     } catch (error) {
       console.error('Error finding a suitable voice:', error)
     }
-  }
+  }, [])
 
   const applySessionMode = useCallback(async () => {
     const mode = isDuckingForSpeechRef.current
@@ -191,6 +194,10 @@ export const useAudio = (settings: Settings): AudioHandler => {
   // back to back) so a cue spoken outside a set is still heard over whatever
   // the user has playing.
   const holdSpeechDuck = useCallback(() => {
+    if (Platform.OS === 'web') {
+      void findFemaleVoice()
+      return
+    }
     if (duckReleaseTimerRef.current != null) {
       clearTimeout(duckReleaseTimerRef.current)
       duckReleaseTimerRef.current = null
@@ -199,7 +206,7 @@ export const useAudio = (settings: Settings): AudioHandler => {
     if (isDuckingForSpeechRef.current) return
     isDuckingForSpeechRef.current = true
     syncAudioSession()
-  }, [syncAudioSession])
+  }, [findFemaleVoice, syncAudioSession])
 
   const releaseSpeechDuck = useCallback(() => {
     utterancesInFlightRef.current = Math.max(
@@ -221,6 +228,14 @@ export const useAudio = (settings: Settings): AudioHandler => {
   }, [syncAudioSession])
 
   useEffect(() => {
+    // Web has no native mixing controls. Even loading the silent loop creates
+    // a media element on Safari, so leave audio alone until the first cue.
+    if (Platform.OS === 'web') {
+      return () => {
+        if (voiceLookupStarted.current) Speech.stop()
+      }
+    }
+
     const setupAudio = async () => {
       try {
         // Launching the app must not touch other apps' audio: claim nothing
@@ -268,7 +283,7 @@ export const useAudio = (settings: Settings): AudioHandler => {
         silentSoundRef.current.unloadAsync()
       }
     }
-  }, [applySessionMode])
+  }, [applySessionMode, findFemaleVoice])
 
   const processNextSpeech = useCallback(() => {
     if (speechQueueRef.current.length === 0) {
