@@ -101,3 +101,23 @@ test('Reload preserves unsaved edits and retries after going offline', async ({
   ])
   await expect(page.getByTestId('tab-today')).toBeVisible()
 })
+
+test('Today has a Reload shortcut that protects a check-in draft', async ({
+  page,
+}) => {
+  test.skip(!process.env.CI, 'Run against the static export with CI=1')
+  await page.goto('/')
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+  const reload = page.getByRole('button', { name: 'Reload', exact: true })
+  await expect(reload).toBeInViewport()
+  const weight = page.getByTestId('today-weight')
+  await weight.fill('76')
+  await expect(reload).toBeDisabled()
+  await weight.fill('')
+  await expect(reload).toBeEnabled()
+  await Promise.all([
+    page.waitForEvent('framenavigated', (frame) => frame === page.mainFrame()),
+    reload.click(),
+  ])
+  await expect(reload).toBeVisible()
+})

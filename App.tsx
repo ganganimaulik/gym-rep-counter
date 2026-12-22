@@ -1347,6 +1347,7 @@ const App: React.FC = () => {
         )}
         {currentTab === 'today' && (
           <TodayScreen
+            timerActive={isRunning || isPaused || isResting || savingQuick}
             key={JSON.stringify([user?.uid, todayKey])}
             today={todayKey}
             data={dataHook}

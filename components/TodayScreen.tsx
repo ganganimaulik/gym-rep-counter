@@ -13,6 +13,7 @@ import type { User } from 'firebase/auth'
 import type { DataHook, Workout } from '../hooks/useData'
 import { useTDEE } from '../hooks/useTDEE'
 import { getLocalDateKey } from '../utils/supplementSchedule'
+import PwaReload from './PwaReload'
 import TodaySupplements from './TodaySupplements'
 
 const Box = styled(View)
@@ -27,6 +28,7 @@ interface Props {
   today: string
   workout: Workout | null
   exerciseName?: string
+  timerActive?: boolean
   ready: boolean
   open: (
     tab: 'workout' | 'journal' | 'progress' | 'weekly' | 'settings',
@@ -40,6 +42,7 @@ export default function TodayScreen({
   workout,
   exerciseName,
   ready,
+  timerActive,
   open,
 }: Props) {
   const { weightLogs, calorieLogs, tdeeConfig } = data
@@ -168,6 +171,11 @@ export default function TodayScreen({
               {name ? `Hello, ${name}` : 'Today’s overview'}
             </Label>
           </Box>
+          <PwaReload
+            compact
+            timerActive={timerActive}
+            unsaved={saving || changed}
+          />
           <Button
             accessibilityRole="button"
             accessibilityLabel="Settings"

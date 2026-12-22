@@ -8,7 +8,7 @@ Supported platforms: **iOS** (native build with Live Activity), **Android** (nat
 
 Open the HTTPS site while online and choose **Install app** in Chrome or **Share → Add to Home Screen** in Safari on iPhone. After the first load finishes, you can reopen the app and run the workout timer offline. Sign-in and cloud sync need a connection.
 
-To update an existing installation, open **Settings → App updates → Reload** while online. Finish any active timer and save your settings first. If you installed an older version without this button, fully close and reopen the app online once to pick it up.
+To update an existing installation, tap the circular arrow beside Settings on **Today** while online, or use **Settings → App updates → Reload**. Finish any active timer and save your settings first. If you installed an older version without this button, fully close and reopen the app online once to pick it up.
 
 For push notifications on iOS 16.4 or later, open the Home Screen app, sign in with Google, then choose **Settings → Reminders → Enable notifications** and allow the prompt. You should receive a test alert. Rest, daily stats and evening reminders need internet access and the [Firebase push backend](functions/README.md). Reopen the app at least every ten days to refresh reminders.
 

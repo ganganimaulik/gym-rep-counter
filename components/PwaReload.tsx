@@ -1,5 +1,14 @@
 import React, { useEffect, useState } from 'react'
-import { Text, View } from 'react-native'
+import { RefreshCw } from 'lucide-react-native'
+import Toast from 'react-native-toast-message'
+import { DEMO_MODE } from '../utils/demoMode'
+import {
+  Platform,
+  Text,
+  View,
+  TouchableOpacity,
+  ActivityIndicator,
+} from 'react-native'
 import { styled } from 'nativewind'
 import { updatePwa } from '../utils/updatePwa'
 import Action from './Action'
@@ -7,7 +16,24 @@ import Action from './Action'
 const Box = styled(View)
 const Label = styled(Text)
 
-export default function PwaReload({ blocked }: { blocked?: string }) {
+const Button = styled(TouchableOpacity)
+
+export default function PwaReload({
+  compact,
+  timerActive,
+  unsaved,
+}: {
+  compact?: boolean
+  timerActive?: boolean
+  unsaved?: boolean
+}) {
+  const blocked = timerActive
+    ? 'Finish your timer before reloading.'
+    : unsaved
+      ? compact
+        ? 'Save or clear your check-in before reloading.'
+        : 'Save or discard changes before reloading.'
+      : undefined
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState('')
 
@@ -17,7 +43,7 @@ export default function PwaReload({ blocked }: { blocked?: string }) {
       setChecking(false)
       return
     }
-    // Leaving Settings or editing a field cancels the pending page reload.
+    // Leaving the screen or editing a field cancels the pending page reload.
     let cancelled = false
     updatePwa(navigator.serviceWorker).then(
       () => {
@@ -36,6 +62,52 @@ export default function PwaReload({ blocked }: { blocked?: string }) {
     }
   }, [checking, blocked])
 
+  useEffect(() => {
+    if (compact && error) {
+      Toast.show({
+        type: 'error',
+        text1: 'Could not check for updates',
+        text2: 'Check your connection and try again.',
+      })
+      setError('')
+    }
+  }, [compact, error])
+
+  if (
+    Platform.OS !== 'web' ||
+    __DEV__ ||
+    DEMO_MODE ||
+    !('serviceWorker' in navigator)
+  )
+    return null
+
+  function reload() {
+    if (!navigator.onLine) {
+      setError('Could not check for updates. Reconnect and try again.')
+      return
+    }
+    setError('')
+    setChecking(true)
+  }
+
+  if (compact)
+    return (
+      <Button
+        testID="pwa-reload"
+        accessibilityRole="button"
+        accessibilityLabel="Reload"
+        accessibilityHint={blocked || 'Get the latest app version'}
+        disabled={checking || !!blocked}
+        onPress={reload}
+        className={`w-11 h-11 mr-2 items-center justify-center rounded-full bg-zinc-900 ${blocked ? 'opacity-50' : ''}`}>
+        {checking ? (
+          <ActivityIndicator size="small" color="#a5b4fc" />
+        ) : (
+          <RefreshCw size={20} color="#a5b4fc" />
+        )}
+      </Button>
+    )
+
   return (
     <Box className="flex-row items-center bg-zinc-900 border border-zinc-800 rounded-2xl p-4 mb-2">
       <Box className="flex-1 pr-4">
@@ -50,14 +122,7 @@ export default function PwaReload({ blocked }: { blocked?: string }) {
         secondary
         testID="pwa-reload"
         disabled={checking || !!blocked}
-        onPress={() => {
-          if (!navigator.onLine) {
-            setError('Could not check for updates. Reconnect and try again.')
-            return
-          }
-          setError('')
-          setChecking(true)
-        }}>
+        onPress={reload}>
         {checking ? 'Checking…' : 'Reload'}
       </Action>
     </Box>

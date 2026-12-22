@@ -259,20 +259,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
           {/* Sync Status Info */}
           <SyncStatus user={user} />
 
-          {Platform.OS === 'web' &&
-            !__DEV__ &&
-            !DEMO_MODE &&
-            'serviceWorker' in navigator && (
-              <PwaReload
-                blocked={
-                  timerActive
-                    ? 'Finish your timer before reloading.'
-                    : dirty
-                      ? 'Save or discard changes before reloading.'
-                      : undefined
-                }
-              />
-            )}
+          <PwaReload timerActive={timerActive} unsaved={dirty} />
 
           {/* Interval Settings Grid */}
           <StyledView className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 shadow-xl">
