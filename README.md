@@ -2,7 +2,13 @@
 
 A feature-packed React Native app built with Expo (SDK 54) and React Native 0.81 for tracking gym workouts with timed concentric and eccentric rep phases. It keeps counting and displaying timers even when the screen is locked, leveraging iOS Live Activities and Android Foreground Services.
 
-Supported platforms: **iOS** (native build with Live Activity), **Android** (native build with Foreground Service), and **Web** (Vercel deployment & Playwright E2E target).
+Supported platforms: **iOS** (native build with Live Activity), **Android** (native build with Foreground Service), and **Web** (installable PWA on Vercel).
+
+## Install the web app
+
+Open the HTTPS site while online and choose **Install app** in Chrome or **Share → Add to Home Screen** in Safari on iPhone. After the first load finishes, you can reopen the app and run the workout timer offline. Sign-in and cloud sync need a connection.
+
+To test locally, run `npm run build:web` followed by `npx http-server dist -p 8081` and open http://localhost:8081. The service worker is only included in the production web export. Use a separate port or browser profile for Metro development.
 
 ---
 
@@ -194,5 +200,5 @@ npx tailwindcss -i global.css -o styles.css && npx prettier --write styles.css
 
 ## Build & Deployment
 
-- **Web Deployment**: Configured for [Vercel](https://vercel.com/) via `vercel.json` (`npx expo export -p web` outputting to `dist/`).
+- **Web Deployment**: Configured for [Vercel](https://vercel.com/) via `vercel.json` (`npm run build:web` outputting to `dist/`).
 - **Native iOS / Android**: Generated via Expo prebuild (`npm run prebuild`) and compiled natively using standard iOS Xcode workspace / Android Gradle pipelines.

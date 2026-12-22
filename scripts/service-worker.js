@@ -1,0 +1,52 @@
+// The web build fills in the version and URLs from the Expo export.
+const prefix = 'rep-counter-'
+/* global version, files */
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(version)
+      .then((cache) =>
+        cache.addAll(files.map((url) => new Request(url, { cache: 'reload' }))),
+      ),
+  )
+})
+
+// Wait for open workouts to close before retiring their assets.
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key.startsWith(prefix) && key !== version)
+            .map((key) => caches.delete(key)),
+        ),
+      )
+      .then(() => self.clients.claim()),
+  )
+})
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event
+  const url = new URL(request.url)
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return
+
+  if (
+    request.mode === 'navigate' &&
+    ['/', '/index.html'].includes(url.pathname)
+  ) {
+    event.respondWith(
+      fetch(request).catch(() =>
+        caches.match('/index.html', { cacheName: version }),
+      ),
+    )
+  } else if (files.includes(url.pathname) && !url.search) {
+    event.respondWith(
+      caches
+        .match(request, { cacheName: version })
+        .then((hit) => hit || fetch(request)),
+    )
+  }
+})

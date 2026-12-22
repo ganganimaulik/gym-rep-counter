@@ -9,6 +9,9 @@ on:
       - 'utils/**'
       - 'modules/**'
       - 'e2e/**'
+      - 'scripts/build-pwa.js'
+      - 'scripts/service-worker.js'
+      - 'assets/icon.png'
       - 'App.tsx'
       - 'package.json'
       - 'package-lock.json'
@@ -26,6 +29,9 @@ on:
       - 'utils/**'
       - 'modules/**'
       - 'e2e/**'
+      - 'scripts/build-pwa.js'
+      - 'scripts/service-worker.js'
+      - 'assets/icon.png'
       - 'App.tsx'
       - 'package.json'
       - 'package-lock.json'
@@ -88,7 +94,7 @@ jobs:
         run: npx playwright install-deps chromium
 
       - name: Build Web Application
-        run: EXPO_PUBLIC_USE_FIREBASE_EMULATOR=true EXPO_PUBLIC_PLAYWRIGHT=1 EXPO_PUBLIC_API_KEY=test-api-key EXPO_PUBLIC_AUTH_DOMAIN=test-domain EXPO_PUBLIC_PROJECT_ID=test-project npx expo export -p web
+        run: EXPO_PUBLIC_USE_FIREBASE_EMULATOR=true EXPO_PUBLIC_PLAYWRIGHT=1 EXPO_PUBLIC_API_KEY=test-api-key EXPO_PUBLIC_AUTH_DOMAIN=test-domain EXPO_PUBLIC_PROJECT_ID=test-project npm run build:web
 
       - name: Run Playwright tests
         run: npx --yes firebase-tools emulators:exec --config firebase.emulator.json --project gym-rep-counter "npx playwright test"

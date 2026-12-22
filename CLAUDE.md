@@ -57,10 +57,10 @@ npx --yes firebase-tools emulators:exec --config firebase.emulator.json --projec
 
 ### Web build
 
-- `npx expo export -p web` → `dist/` (what `vercel.json` runs)
+- `npm run build:web` → `dist/` (what `vercel.json` runs)
 - CI-identical build (required before `CI=1 npx playwright test`, where `webServer` becomes `http-server dist`):
   ```bash
-  EXPO_PUBLIC_USE_FIREBASE_EMULATOR=true EXPO_PUBLIC_PLAYWRIGHT=1 EXPO_PUBLIC_API_KEY=test-api-key EXPO_PUBLIC_AUTH_DOMAIN=test-domain EXPO_PUBLIC_PROJECT_ID=test-project npx expo export -p web
+  EXPO_PUBLIC_USE_FIREBASE_EMULATOR=true EXPO_PUBLIC_PLAYWRIGHT=1 EXPO_PUBLIC_API_KEY=test-api-key EXPO_PUBLIC_AUTH_DOMAIN=test-domain EXPO_PUBLIC_PROJECT_ID=test-project npm run build:web
   ```
 - `npm run demo` — the demo build for DemoPilot (see Demo build below): `scripts/demo-web.sh` exports to `dist-demo/` with `EXPO_PUBLIC_DEMO_MODE=1`, `EXPO_NO_DOTENV=1` and placeholder Firebase config, in a Metro cache of its own, then `http-server` serves it on :8090 (`npm run demo:build` stops after the build). `.claude/launch.json` has it as `demopilot-target`, and `expo-web-demo` is the same app on a dev server (:8083).
 - `npm run demo:deploy` — builds the same and publishes it to https://gym-rep-counter-demo.vercel.app: the production deployment of a Vercel project of its own (`gym-rep-counter-demo`), apart from the app's `gym-rep-counter`. It uploads `dist-demo/` as prebuilt static output (Build Output API v3, staged in `node_modules/.cache/demo-deploy`), so Vercel runs no install or build, and the repo's `.vercel` link (the production app) isn't used. Nothing deploys the demo on push: it changes only when someone runs this.
@@ -209,4 +209,4 @@ Team ID `9F2FM5B6L2` is hardcoded in `app.json` and `scripts/set-team-id.js`; th
 - `.claude/worktrees/` holds full stale repo copies. `jest.config.js` excludes them (`testPathIgnorePatterns` + `modulePathIgnorePatterns`); `tsconfig.json` skips them only incidentally, since its globs don't match dot-directories. Exclude them when grepping.
 - Stale local artifacts at the repo root to ignore: `tsc_errors.log`, `scheduler.log`, `firebase-debug.log`, `firestore-debug.log`.
 - **`README.md` is stale.** It names `App.js` as the entry point (it is `index.js` → `App.tsx`), tells you to `cd rep-counter-app` (the app is at the repo root), claims Node 18 works, and — most misleadingly — walks you through running it in **Expo Go**, which cannot load this app's custom native modules. It documents nothing about TypeScript, `useData`, Firebase, the web/Vercel target, Playwright, the emulator, or the native build scripts.
-- Web deploy is **Vercel** (`vercel.json`: `npx expo export -p web` → `dist`). `firebase.json`'s `hosting.public` points at a `public/` directory that does not exist — Firebase is Firestore + Auth + the emulator suite only.
+- Web deploy is **Vercel** (`vercel.json`: `npm run build:web` → `dist`). `firebase.json`'s `hosting.public` points at a `public/` directory that does not exist — Firebase is Firestore + Auth + the emulator suite only.
