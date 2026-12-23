@@ -77,6 +77,7 @@ test('volume labels fit the card and searching grouped history preserves editabl
   })
   await page.goto('/')
   await page.getByTestId('tab-progress').click()
+  await page.getByTestId('section-progress').click()
   const chart = page.getByTestId('chart-frame').first()
   await expect(
     chart.locator('svg text').filter({ hasText: 'Now' }).first(),

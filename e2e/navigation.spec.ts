@@ -29,7 +29,16 @@ test('four primary tabs keep nested screens accessible', async ({ page }) => {
 
   const progress = page.getByTestId('tab-progress')
   await progress.click()
-  await expect(page.getByText('Workout Trends')).toBeVisible()
+  await expect(page.getByTestId(/^section-/)).toHaveText([
+    'Health',
+    'Trends',
+    'History',
+    'Reports',
+  ])
+  await expect(page.getByTestId('section-health')).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
   await page.getByTestId('section-history').click()
   await expect(page.getByText('HISTORY', { exact: true })).toBeVisible()
   await page.getByTestId('section-weekly').click()

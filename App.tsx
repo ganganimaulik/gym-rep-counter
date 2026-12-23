@@ -128,8 +128,8 @@ const workoutSections = [
   { screen: 'routines', label: 'Routines' },
 ] as const
 const progressSections = [
-  { screen: 'progress', label: 'Trends' },
   { screen: 'health', label: 'Health' },
+  { screen: 'progress', label: 'Trends' },
   { screen: 'history', label: 'History' },
   { screen: 'weekly', label: 'Reports' },
 ] as const
@@ -138,7 +138,7 @@ const App: React.FC = () => {
   // UI State
   const [selectedTab, setCurrentTab] = useState<Screen>()
   const currentTab = selectedTab ?? 'today'
-  const lastProgressView = useRef<'health' | 'progress'>('progress')
+  const lastProgressView = useRef<'health' | 'progress'>('health')
   useEffect(() => {
     if (currentTab === 'health' || currentTab === 'progress')
       lastProgressView.current = currentTab

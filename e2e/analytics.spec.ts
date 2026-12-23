@@ -15,13 +15,6 @@ test.describe('Analytics Screen', () => {
   test('should render analytics screen and setup TDEE (Male)', async ({
     page,
   }) => {
-    await expect(page.locator('text=Workout Trends').first()).toBeVisible()
-    await expect(page.getByTestId('section-health')).toBeVisible()
-
-    // Switch to Health & TDEE tab
-    await page.getByTestId('section-health').click()
-    await page.waitForTimeout(1000)
-
     // Default state: Start Tracking
     await expect(page.locator('text=Start Tracking').first()).toBeVisible()
 
