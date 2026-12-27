@@ -38,7 +38,7 @@ export default function WebPushSettings({ uid }: { uid?: string }) {
       ? 'Sign in with Google to enable push notifications.'
       : !ready
         ? 'Open the installed app or deployed site to enable notifications.'
-        : 'Get rest, daily stats and evening alerts on this device. Enabling sends a test notification.')
+        : 'Get rest, daily stats, supplement and journal alerts on this device. Enabling sends a test notification.')
   return (
     <Box className="mb-4" testID="web-push">
       <Label className="text-sm font-bold text-zinc-300">

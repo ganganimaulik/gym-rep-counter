@@ -1,3 +1,5 @@
+import type { Settings } from '../../hooks/useData'
+import type { JournalEntry } from '../../declarations'
 import { Platform } from 'react-native'
 import { httpsCallable } from 'firebase/functions'
 import { enablePush, disablePush, optedIn, syncPush } from '../webPush'
@@ -53,6 +55,7 @@ beforeEach(() => {
   requestPermission.mockResolvedValue('granted')
 })
 afterEach(() => {
+  jest.useRealTimers()
   Platform.OS = originalOS
 })
 
@@ -73,7 +76,7 @@ test('opt-in schedules only times and types, rest cancellation and opt-out inval
   await setupReminders({ statRemindersEnabled: false } as any, [], [], [])
   const daily = call.mock.calls.find(([data]) => data.action === 'daily')![0]
   expect(daily.events.length).toBeGreaterThan(0)
-  expect(daily.events.every((event: any) => event.kind === 'evening')).toBe(
+  expect(daily.events.every((event: any) => event.kind === 'journal')).toBe(
     true,
   )
   await scheduleRestEndNotification({
@@ -99,4 +102,90 @@ test('opt-in schedules only times and types, rest cancellation and opt-out inval
   expect(call).toHaveBeenLastCalledWith(
     expect.objectContaining({ action: 'disable' }),
   )
+})
+
+test('web queues four private supplement prompts, then replaces today’s plan as doses are logged', async () => {
+  const now = new Date(2026, 5, 1, 7)
+  jest.useFakeTimers().setSystemTime(now)
+  await enablePush('alice')
+  const settings = {
+    supplementSuggestions: [
+      { name: 'Private', schedule: 'daily', defaultDosage: '1' },
+    ],
+  } as Settings
+  const entry: JournalEntry = {
+    id: 'note',
+    note: 'Done',
+    date: { toDate: () => now } as JournalEntry['date'],
+    supplements: [],
+  }
+  const events = () => call.mock.calls[call.mock.calls.length - 1][0].events
+  const today = () =>
+    events().filter(
+      (event: { at: number; kind: string }) =>
+        new Date(event.at).getDate() === 1 && event.kind !== 'stats',
+    )
+  await setupReminders(settings, [], [], [])
+  expect(events()).toHaveLength(60)
+  expect(today()).toEqual(
+    [10, 13, 16, 19].map((hour) => ({
+      kind: hour === 19 ? 'evening' : 'supplement',
+      at: new Date(2026, 5, 1, hour).getTime(),
+    })),
+  )
+  await setupReminders(settings, [], [], [entry])
+  expect(today()).toHaveLength(4)
+  expect(
+    today().every((event: { kind: string }) => event.kind === 'supplement'),
+  ).toBe(true)
+  entry.supplements = [{ name: 'Private', dosage: '1' }]
+  await setupReminders(settings, [], [], [entry])
+  expect(today()).toEqual([])
+  expect(events()).toHaveLength(56)
+  expect(JSON.stringify(call.mock.calls)).not.toContain('Private')
+  await disablePush()
+})
+
+test('disabling categories replaces combined pushes, and pausing clears both channels', async () => {
+  jest.useFakeTimers().setSystemTime(new Date(2026, 5, 1, 6))
+  await enablePush('alice')
+  const settings = {
+    statRemindersEnabled: false,
+    supplementSuggestions: [
+      { name: 'A', defaultDosage: '1', schedule: 'daily' },
+    ],
+  } as Settings
+  const daily = () =>
+    call.mock.calls.filter(([d]) => d.action === 'daily').at(-1)?.[0].events
+  await setupReminders(
+    { ...settings, notifications: { journal: false } },
+    [],
+    [],
+    [],
+  )
+  expect(daily()).toHaveLength(40)
+  expect(
+    daily().every((event: { kind: string }) => event.kind === 'supplement'),
+  ).toBe(true)
+  await setupReminders(
+    { ...settings, notifications: { supplements: false } },
+    [],
+    [],
+    [],
+  )
+  expect(daily()).toHaveLength(10)
+  expect(
+    daily().every((event: { kind: string }) => event.kind === 'journal'),
+  ).toBe(true)
+  await setupReminders(
+    { ...settings, notifications: { enabled: false } },
+    [],
+    [],
+    [],
+  )
+  expect(daily()).toEqual([])
+  expect(call).toHaveBeenCalledWith(
+    expect.objectContaining({ action: 'rest', events: [] }),
+  )
+  await disablePush()
 })

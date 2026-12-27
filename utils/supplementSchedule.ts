@@ -339,16 +339,25 @@ export function buildSupplementReminderSignature(
   return parts.sort().join('|')
 }
 
-/**
- * Build the bedtime reminder notification body.
- * Returns null if there's nothing to remind about.
- */
+// Local minutes from midnight on the journal date. Values above 1440
+// intentionally land after midnight for someone who wakes in the afternoon.
+export function getSupplementReminderMinutes(sleepStart = 23, sleepEnd = 7) {
+  const awake = (sleepStart - sleepEnd + 24) % 24 || 24
+  // Share the last slot with the journal prompt four hours before bed.
+  // For short days, keep all four slots spread across waking hours.
+  const last = Math.max(awake - 4, (awake * 2) / 3)
+  return [1, 2, 3, 4].map((slot) =>
+    Math.round(sleepEnd * 60 + (last * 60 * slot) / 4),
+  )
+}
+
+/** Build both the daytime supplement text and the combined evening alert. */
 export function buildBedtimeReminderBody(
   suggestions: SupplementSuggestion[],
   journalEntries: JournalEntry[],
   date: Date,
   rolloverHour = 0,
-): { title: string; body: string } | null {
+) {
   // journalEntries must be forwarded: without it every_other_day falls back to
   // the anchor-date algorithm, so the notification and the on-screen chips can
   // disagree about whether the same supplement is due today.
@@ -375,19 +384,15 @@ export function buildBedtimeReminderBody(
     return null
   }
 
-  const parts: string[] = []
-
-  if (untaken.length > 0) {
-    const names = untaken.map((s) => s.name).join(', ')
-    parts.push(`💊 Missing: ${names}`)
-  }
-
-  if (!hasJournal) {
-    parts.push("📓 Don't forget your journal entry!")
-  }
+  const supplementBody = untaken.length
+    ? `💊 Missing: ${untaken.map((s) => s.name).join(', ')}`
+    : ''
+  const journalBody = hasJournal ? '' : "📓 Don't forget your journal entry!"
 
   return {
     title: 'Evening Reminder 🌙',
-    body: parts.join('\n'),
+    body: [supplementBody, journalBody].filter(Boolean).join('\n'),
+    supplementBody,
+    journalBody,
   }
 }

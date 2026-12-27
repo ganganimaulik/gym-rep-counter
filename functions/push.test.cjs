@@ -62,3 +62,32 @@ test('web-push accepts the VAPID settings and encrypts the notification locally'
   assert.equal(request.headers['Content-Encoding'], 'aes128gcm')
   assert.ok(request.headers.Authorization.startsWith('vapid '))
 })
+
+test('accepts ten full days of check-ins and supplement slots, with fixed journal-only copy', () => {
+  const events = Array.from({ length: 10 }, (_, day) =>
+    [
+      'stats',
+      'supplement',
+      'supplement',
+      'supplement',
+      'supplement',
+      'journal',
+      'stats',
+    ].map((kind, i) => ({ kind, at: now + day * 86400000 + i * 3600000 })),
+  ).flat()
+  const request = { subscription, action: 'daily', events }
+  assert.ok(validate(request, now))
+  assert.equal(
+    validate({ ...request, events: [...events, events[0]] }, now),
+    false,
+  )
+  assert.ok(
+    validate({ ...request, events: [{ kind: 'journal', at: now }] }, now),
+  )
+  assert.equal(
+    validate({ ...rest, events: [{ kind: 'supplement', at: now }] }, now),
+    false,
+  )
+  assert.match(payloads.supplement.body, /supplement/)
+  assert.doesNotMatch(payloads.journal.body, /supplement/)
+})

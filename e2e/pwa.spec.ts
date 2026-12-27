@@ -44,38 +44,45 @@ test('iPhone browser explains how to install before asking for push permission',
   await page.close()
 })
 
-test('push displays a rest alert and the tap opens Workout', async ({
-  page,
-  context,
-}) => {
-  test.skip(!process.env.CI, 'Run against the static export with CI=1')
-  await context.grantPermissions(['notifications'])
-  await page.goto('/')
-  await page.waitForFunction(() => !!navigator.serviceWorker.controller)
-  await expect(page.getByTestId('tab-today')).toBeVisible()
-  const [worker] = context.serviceWorkers()
-  // Headless Chromium has no OS notification center. Capture the browser API call.
-  const alert = await worker.evaluate(`new Promise(resolve => {
+for (const { kind, title, screen } of [
+  { kind: 'rest', title: 'Rest complete', screen: 'workout' },
+  { kind: 'supplement', title: 'Supplement reminder', screen: 'today' },
+]) {
+  test(`push displays a ${kind} alert and the tap opens ${screen}`, async ({
+    page,
+    context,
+  }) => {
+    test.skip(!process.env.CI, 'Run against the static export with CI=1')
+    await context.grantPermissions(['notifications'])
+    await page.goto('/')
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+    await expect(page.getByTestId('tab-today')).toBeVisible()
+    if (screen === 'today') await page.getByTestId('tab-workout').click()
+    const [worker] = context.serviceWorkers()
+    // Headless Chromium has no OS notification center. Capture the browser API call.
+    const alert = await worker.evaluate(`new Promise(resolve => {
     self.registration.showNotification = async (title, options) => resolve({title, ...options})
-    const event = new PushEvent('push',{data: JSON.stringify({kind:'rest',title:'Rest complete',body:'Time for your next set.'})})
+    const event = new PushEvent('push',{data: JSON.stringify({kind:'${kind}',title:'${title}'})})
     event.waitUntil = promise => promise
     self.dispatchEvent(event)
   })`)
-  expect(alert).toMatchObject({
-    title: 'Rest complete',
-    data: { screen: 'workout' },
-  })
-  await worker.evaluate(`(() => {
+    expect(alert).toMatchObject({
+      title,
+      renotify: kind === 'supplement',
+      data: { screen },
+    })
+    await worker.evaluate(`(() => {
     const event = new Event('notificationclick')
     event.notification = {...${JSON.stringify(alert)}, close(){}}
     event.waitUntil = promise => promise.catch(() => {}) // Synthetic clicks cannot focus a window.
     self.dispatchEvent(event)
   })()`)
-  await expect(page.getByTestId('tab-workout')).toHaveAttribute(
-    'aria-selected',
-    'true',
-  )
-})
+    await expect(page.getByTestId(`tab-${screen}`)).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+  })
+}
 
 // Serve two releases from one origin without changing the shared export.
 test('Reload only appears for a downloaded update and disappears after activation', async ({

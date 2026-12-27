@@ -6,9 +6,17 @@ const payloads = {
     title: 'Daily check-in',
     body: 'Open Today to finish logging your stats.',
   },
+  supplement: {
+    title: 'Supplement reminder',
+    body: 'Open Today to check your remaining supplements.',
+  },
+  journal: {
+    title: 'Journal reminder',
+    body: 'Remember to make a journal entry today.',
+  },
   evening: {
-    title: 'Evening reminder',
-    body: 'Check your supplements and journal before bed.',
+    title: 'Daily reminder',
+    body: 'Check your supplements and journal for today.',
   },
 }
 const providers = new Set([
@@ -42,7 +50,8 @@ function validate(data, now) {
   if (
     !['rest', 'daily'].includes(action) ||
     !Array.isArray(events) ||
-    events.length > (action === 'rest' ? 1 : 30)
+    // Ten days of two check-ins, four supplement alerts and a journal entry.
+    events.length > (action === 'rest' ? 1 : 70)
   )
     return false
   return events.every(
@@ -53,7 +62,7 @@ function validate(data, now) {
       event.at <= now + 11 * 86400000 &&
       (action === 'rest'
         ? event.kind === 'rest'
-        : ['stats', 'evening'].includes(event.kind)),
+        : ['stats', 'evening', 'supplement', 'journal'].includes(event.kind)),
   )
 }
 module.exports = { validate, payloads }

@@ -16,6 +16,6 @@ Keep the key pair in [Firebase secrets](https://firebase.google.com/docs/functio
 
 ## Verification
 
-Run `node --test functions/push.test.cjs` for local validation and encryption checks. On an iPhone with iOS 16.4 or later, add the HTTPS site to the Home Screen, open the icon, sign in with Google, and enable push in Settings → Reminders. Expect a confirmation notification. Start a rest interval and lock the phone. Tap the alert to return to Workout. Cancel another interval before its target and verify that no new alert arrives.
+Run `node --test functions/push.test.cjs` for local validation and encryption checks. On an iPhone with iOS 16.4 or later, add the HTTPS site to the Home Screen, open the icon, sign in with Google, and enable push in Settings → Notifications. Expect a confirmation notification. Start a rest interval and lock the phone. Tap the alert to return to Workout. Cancel another interval before its target and verify that no new alert arrives.
 
 Only reminder types and times go into the queue alongside device and revision identifiers. Firestore stores subscriptions in `pushDevices` and per-user hourly counts in `pushLimits`. Both are server-only under the default deny rules. Opting out removes the subscription. Expired subscriptions are removed when a provider returns 404 or 410. Opening the app refreshes up to ten calendar days of reminders. A connection is required to update or cancel queued alerts, and delivery timing depends on the network and OS.

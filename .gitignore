@@ -84,3 +84,6 @@ pids
 playwright-report/
 test-results/
 gym-rep-counter-android-apk/app-release.apk
+
+# Private Firestore exports
+/firestore-backups/

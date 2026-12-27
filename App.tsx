@@ -45,7 +45,7 @@ import {
 } from './utils/equipment'
 import { syncSharedExerciseFields } from './utils/exerciseSync'
 import { evaluateSetDeletion } from './utils/setDeletion'
-import { setupReminders, listenForStatReminders } from './utils/notifications'
+import { setupReminders, listenForTodayReminders } from './utils/notifications'
 import { buildSupplementReminderSignature } from './utils/supplementSchedule'
 import {
   loadSetPreferences,
@@ -523,11 +523,13 @@ const App: React.FC = () => {
       return () =>
         navigator.serviceWorker?.removeEventListener('message', onMessage)
     }
-    return listenForStatReminders(() => navigateRef.current('today'))
+    return listenForTodayReminders(() => navigateRef.current('today'))
   }, [])
 
   // Health logs roll over at local midnight. The journal uses Quiet End.
-  const [, refreshClock] = useState(0)
+  const [clockRevision, refreshClock] = useState(0)
+  // Returning from device settings may restore permission without a log edit.
+  const nativeReminderRevision = Platform.OS === 'web' ? 0 : clockRevision
   const journalDayRolloverHour = settings.statRemindersSleepEnd ?? 7
   const clockHour = new Date().getHours()
   useEffect(() => {
@@ -551,7 +553,8 @@ const App: React.FC = () => {
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextAppState) => {
       if (
-        appState.current.match(/inactive|background/) &&
+        (appState.current === 'inactive' ||
+          appState.current === 'background') &&
         nextAppState === 'active'
       ) {
         refreshClock((n) => n + 1)
@@ -598,6 +601,8 @@ const App: React.FC = () => {
     }
   }, [
     user?.uid,
+    nativeReminderRevision,
+    settings.notifications,
     settings.statRemindersEnabled,
     settings.statRemindersSleepStart,
     settings.statRemindersSleepEnd,

@@ -71,6 +71,8 @@ self.addEventListener('push', (event) => {
     self.registration.showNotification(title || 'Rep Counter', {
       body: body || 'Open Rep Counter for your reminder.',
       icon: '/icon-192.png',
+      // Alert again even if the earlier supplement notification is still visible.
+      renotify: kind === 'supplement',
       tag: 'rep-counter-' + (kind || 'reminder'),
       data: { screen: kind === 'rest' ? 'workout' : 'today' },
     }),

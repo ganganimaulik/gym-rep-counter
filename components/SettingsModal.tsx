@@ -15,13 +15,15 @@ import { GoogleSigninButton } from '@react-native-google-signin/google-signin'
 import PwaReload from './PwaReload'
 import WebPushSettings from './WebPushSettings'
 import Action from './Action'
-import { Bell } from 'lucide-react-native'
+import { Bell, ChevronRight, Pill } from 'lucide-react-native'
+import ManageSupplementsModal from './ManageSupplementsModal'
 import SyncStatus from './SyncStatus'
 import UserProfile from './layout/UserProfile'
 import { Settings } from '../hooks/useData'
 import type { User as FirebaseUser } from 'firebase/auth'
 import Toast from 'react-native-toast-message'
 import { isValidTimingValue } from '../utils/exerciseTiming'
+import NotificationSettings from './NotificationSettings'
 import { DEMO_MODE } from '../utils/demoMode'
 
 const StyledView = styled(View)
@@ -57,6 +59,11 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
   isSigningIn,
 }) => {
   const [localSettings, setLocalSettings] = useState<Settings>(settings)
+  const [managingSupplements, setManagingSupplements] = useState(false)
+  const suggestions = localSettings.supplementSuggestions ?? []
+  const scheduledCount = suggestions.filter(
+    (s) => s.schedule && s.schedule !== 'none',
+  ).length
 
   // Preserve incomplete input such as "1." until the user saves.
   const [concentric, setConcentric] = useState(
@@ -434,110 +441,108 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
             </StyledView>
           </StyledView>
 
+          <StyledTouchableOpacity
+            testID="settings-manage-supplements"
+            accessibilityRole="button"
+            accessibilityLabel="Manage Supplements"
+            onPress={() => setManagingSupplements(true)}
+            className="flex-row items-center gap-3 bg-zinc-900 border border-zinc-800 rounded-2xl p-4 shadow-xl">
+            <Pill color="#818cf8" size={20} />
+            <StyledView className="flex-1">
+              <StyledText className="text-sm font-bold text-white">
+                Manage Supplements
+              </StyledText>
+              <StyledText className="text-xs text-zinc-400 mt-1">
+                {suggestions.length} on list · {scheduledCount} scheduled
+              </StyledText>
+            </StyledView>
+            <ChevronRight color="#a1a1aa" size={18} />
+          </StyledTouchableOpacity>
+
           {/* Notification Preferences Card */}
           <StyledView className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 shadow-xl">
             <StyledView className="flex-row justify-between items-center mb-4">
               <StyledText className="text-xs font-black text-zinc-400 tracking-widest uppercase">
-                Reminders
+                Notifications
               </StyledText>
               <Bell color="#818cf8" size={14} />
             </StyledView>
             {Platform.OS === 'web' && !DEMO_MODE && (
               <WebPushSettings key={user?.uid} uid={user?.uid} />
             )}
-            <StyledView className="flex-row justify-between items-center py-2.5">
-              <StyledView className="flex-1 pr-4">
-                <StyledText className="text-sm font-bold text-zinc-300">
-                  Stat Update Reminders
+            <NotificationSettings
+              settings={localSettings}
+              onChange={setLocalSettings}
+            />
+            <StyledView className="border-t border-zinc-800/40 mt-3 pt-3 space-y-3">
+              <StyledText className="text-xs font-black text-zinc-400 tracking-widest uppercase mb-1">
+                Manual Sleep Settings
+              </StyledText>
+              <StyledText className="text-xs text-zinc-400 mb-2">
+                Automatic times follow quiet hours. Wake-up starts a new journal
+                day.
+              </StyledText>
+
+              {/* Bedtime */}
+              <StyledView className="flex-row justify-between items-center bg-zinc-950/60 p-3 rounded-xl border border-zinc-800/40">
+                <StyledText className="text-sm font-bold text-zinc-400">
+                  Quiet Start (Bedtime)
                 </StyledText>
-                <StyledText className="text-xs text-zinc-400 mt-1">
-                  Remind me about weight after waking and missing stats before
-                  bed. Stat reminders stop once both are logged. Journal and
-                  supplement reminders are separate.
-                </StyledText>
+                <StyledView className="flex-row items-center">
+                  <StyledTouchableOpacity
+                    testID="sleep-start-minus"
+                    onPress={() => adjustSleepStart(-1)}
+                    className="w-8 h-8 rounded-lg bg-zinc-800 border border-zinc-700 items-center justify-center">
+                    <StyledText className="text-white font-bold text-lg">
+                      -
+                    </StyledText>
+                  </StyledTouchableOpacity>
+                  <StyledText
+                    testID="sleep-start-text"
+                    className="text-sm font-black text-white w-20 text-center">
+                    {formatHour(localSettings.statRemindersSleepStart ?? 23)}
+                  </StyledText>
+                  <StyledTouchableOpacity
+                    testID="sleep-start-plus"
+                    onPress={() => adjustSleepStart(1)}
+                    className="w-8 h-8 rounded-lg bg-zinc-800 border border-zinc-700 items-center justify-center">
+                    <StyledText className="text-white font-bold text-lg">
+                      +
+                    </StyledText>
+                  </StyledTouchableOpacity>
+                </StyledView>
               </StyledView>
-              <StyledSwitch
-                testID="toggle-stat-reminders"
-                value={localSettings.statRemindersEnabled ?? true}
-                onValueChange={(value) =>
-                  handleValueChange('statRemindersEnabled', value)
-                }
-                trackColor={{ false: '#27272a', true: '#6366f1' }}
-                thumbColor={
-                  (localSettings.statRemindersEnabled ?? true)
-                    ? '#a5b4fc'
-                    : '#71717a'
-                }
-              />
+
+              {/* Wake up */}
+              <StyledView className="flex-row justify-between items-center bg-zinc-950/60 p-3 rounded-xl border border-zinc-800/40">
+                <StyledText className="text-sm font-bold text-zinc-400">
+                  Quiet End (Wake-up)
+                </StyledText>
+                <StyledView className="flex-row items-center">
+                  <StyledTouchableOpacity
+                    testID="sleep-end-minus"
+                    onPress={() => adjustSleepEnd(-1)}
+                    className="w-8 h-8 rounded-lg bg-zinc-800 border border-zinc-700 items-center justify-center">
+                    <StyledText className="text-white font-bold text-lg">
+                      -
+                    </StyledText>
+                  </StyledTouchableOpacity>
+                  <StyledText
+                    testID="sleep-end-text"
+                    className="text-sm font-black text-white w-20 text-center">
+                    {formatHour(localSettings.statRemindersSleepEnd ?? 7)}
+                  </StyledText>
+                  <StyledTouchableOpacity
+                    testID="sleep-end-plus"
+                    onPress={() => adjustSleepEnd(1)}
+                    className="w-8 h-8 rounded-lg bg-zinc-800 border border-zinc-700 items-center justify-center">
+                    <StyledText className="text-white font-bold text-lg">
+                      +
+                    </StyledText>
+                  </StyledTouchableOpacity>
+                </StyledView>
+              </StyledView>
             </StyledView>
-
-            {(localSettings.statRemindersEnabled ?? true) && (
-              <StyledView className="border-t border-zinc-800/40 mt-3 pt-3 space-y-3">
-                <StyledText className="text-xs font-black text-zinc-400 tracking-widest uppercase mb-1">
-                  Manual Sleep Settings
-                </StyledText>
-
-                {/* Bedtime */}
-                <StyledView className="flex-row justify-between items-center bg-zinc-950/60 p-3 rounded-xl border border-zinc-800/40">
-                  <StyledText className="text-sm font-bold text-zinc-400">
-                    Quiet Start (Bedtime)
-                  </StyledText>
-                  <StyledView className="flex-row items-center">
-                    <StyledTouchableOpacity
-                      testID="sleep-start-minus"
-                      onPress={() => adjustSleepStart(-1)}
-                      className="w-8 h-8 rounded-lg bg-zinc-800 border border-zinc-700 items-center justify-center">
-                      <StyledText className="text-white font-bold text-lg">
-                        -
-                      </StyledText>
-                    </StyledTouchableOpacity>
-                    <StyledText
-                      testID="sleep-start-text"
-                      className="text-sm font-black text-white w-20 text-center">
-                      {formatHour(localSettings.statRemindersSleepStart ?? 23)}
-                    </StyledText>
-                    <StyledTouchableOpacity
-                      testID="sleep-start-plus"
-                      onPress={() => adjustSleepStart(1)}
-                      className="w-8 h-8 rounded-lg bg-zinc-800 border border-zinc-700 items-center justify-center">
-                      <StyledText className="text-white font-bold text-lg">
-                        +
-                      </StyledText>
-                    </StyledTouchableOpacity>
-                  </StyledView>
-                </StyledView>
-
-                {/* Wake up */}
-                <StyledView className="flex-row justify-between items-center bg-zinc-950/60 p-3 rounded-xl border border-zinc-800/40">
-                  <StyledText className="text-sm font-bold text-zinc-400">
-                    Quiet End (Wake-up)
-                  </StyledText>
-                  <StyledView className="flex-row items-center">
-                    <StyledTouchableOpacity
-                      testID="sleep-end-minus"
-                      onPress={() => adjustSleepEnd(-1)}
-                      className="w-8 h-8 rounded-lg bg-zinc-800 border border-zinc-700 items-center justify-center">
-                      <StyledText className="text-white font-bold text-lg">
-                        -
-                      </StyledText>
-                    </StyledTouchableOpacity>
-                    <StyledText
-                      testID="sleep-end-text"
-                      className="text-sm font-black text-white w-20 text-center">
-                      {formatHour(localSettings.statRemindersSleepEnd ?? 7)}
-                    </StyledText>
-                    <StyledTouchableOpacity
-                      testID="sleep-end-plus"
-                      onPress={() => adjustSleepEnd(1)}
-                      className="w-8 h-8 rounded-lg bg-zinc-800 border border-zinc-700 items-center justify-center">
-                      <StyledText className="text-white font-bold text-lg">
-                        +
-                      </StyledText>
-                    </StyledTouchableOpacity>
-                  </StyledView>
-                </StyledView>
-              </StyledView>
-            )}
           </StyledView>
         </StyledView>
       </StyledScrollView>
@@ -549,6 +554,17 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
         )}
         <Action onPress={handleSave}>Save Changes</Action>
       </StyledView>
+      {managingSupplements && (
+        <ManageSupplementsModal
+          suggestions={suggestions}
+          dayRolloverHour={localSettings.statRemindersSleepEnd ?? 7}
+          onChange={(supplementSuggestions) =>
+            setLocalSettings((prev) => ({ ...prev, supplementSuggestions }))
+          }
+          saveHint="Tap Save Changes in Settings when you’re done."
+          onClose={() => setManagingSupplements(false)}
+        />
+      )}
     </StyledView>
   )
 }

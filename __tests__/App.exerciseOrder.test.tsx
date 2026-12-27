@@ -1,4 +1,5 @@
 import React from 'react'
+import { AppState } from 'react-native'
 import { act, render, fireEvent, waitFor } from '@testing-library/react-native'
 // react-test-renderer reports uncaught errors thrown inside effects via
 // window.dispatchEvent, which the RN test env doesn't define. Re-throw so the
@@ -15,7 +16,7 @@ import { setupReminders } from '../utils/notifications'
 
 jest.mock('../utils/notifications', () => ({
   setupReminders: jest.fn().mockResolvedValue(undefined),
-  listenForStatReminders: jest.fn(),
+  listenForTodayReminders: jest.fn(),
   cancelAllReminders: jest.fn().mockResolvedValue(undefined),
 }))
 
@@ -243,6 +244,21 @@ describe('App — exercise ordering by completion', () => {
   }
 
   afterEach(() => jest.restoreAllMocks())
+
+  it('rechecks native reminders after returning from device settings', async () => {
+    const listeners = jest.spyOn(AppState, 'addEventListener')
+    await selectPushDay()
+    const changes = listeners.mock.calls.filter(([event]) => event === 'change')
+    expect(changes.length).toBeGreaterThan(0)
+    jest.mocked(setupReminders).mockClear()
+    act(() => {
+      for (const [, change] of changes) {
+        change('background')
+        change('active')
+      }
+    })
+    expect(setupReminders).toHaveBeenCalled()
+  })
 
   it('still runs the bedtime scheduler with stats disabled', async () => {
     jest.replaceProperty(mockDataHookValue, 'settings', {

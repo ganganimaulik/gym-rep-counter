@@ -1,6 +1,7 @@
 import React from 'react'
 import { render, fireEvent, waitFor, act } from '@testing-library/react-native'
-import { Platform } from 'react-native'
+import { getPermissionsAsync } from 'expo-notifications'
+import { Linking, Platform } from 'react-native'
 import SettingsModal from '../SettingsModal'
 
 const mockSignInWithEmailAndPassword = jest.fn()
@@ -17,6 +18,8 @@ jest.mock('firebase/auth', () => ({
   createUserWithEmailAndPassword: (...args: unknown[]) =>
     mockCreateUserWithEmailAndPassword(...args),
 }))
+
+jest.mock('@react-native-community/datetimepicker', () => 'DateTimePicker')
 
 // Mock dependencies
 jest.mock('lucide-react-native', () => {
@@ -419,6 +422,198 @@ describe('SettingsModal', () => {
     })
   })
 
+  describe('Manage Supplements', () => {
+    const creatine = { name: 'Creatine', defaultDosage: '5g' }
+
+    it('keeps schedule edits in the settings draft alongside other changes', () => {
+      const { getByTestId, getByText } = renderModal({
+        notifications: { enabled: false },
+        supplementSuggestions: [creatine],
+      })
+      const press = (id: string) => fireEvent.press(getByTestId(id))
+      fireEvent.changeText(getByTestId('setting-rest'), '45')
+      press('settings-manage-supplements')
+      press('manage-supplement-Creatine')
+      press('schedule-option-every_other_day')
+      press('schedule-option-specific_days')
+      press('schedule-day-5')
+      press('schedule-day-3')
+      press('schedule-day-1')
+      press('schedule-day-3')
+      press('close-manage-modal')
+      expect(mockOnSave).not.toHaveBeenCalled()
+      expect(getByText('1 on list · 1 scheduled')).toBeTruthy()
+      press('settings-manage-supplements')
+      expect(getByText('Mon, Fri')).toBeTruthy()
+      press('close-manage-modal')
+      fireEvent.press(getByText('Save Changes'))
+      expect(mockOnSave).toHaveBeenCalledWith({
+        ...defaultSettings,
+        restSeconds: 45,
+        notifications: { enabled: false },
+        supplementSuggestions: [
+          {
+            ...creatine,
+            schedule: 'specific_days',
+            scheduleDays: [1, 5],
+            scheduleActivatedDate: expect.any(String),
+          },
+        ],
+      })
+      expect(creatine).not.toHaveProperty('schedule')
+    })
+
+    it('can start an empty list and rejects blank or duplicate names', () => {
+      const { getByTestId, getByText } = renderModal()
+      const press = (id: string) => fireEvent.press(getByTestId(id))
+      press('settings-manage-supplements')
+      const enterName = (value: string) =>
+        fireEvent.changeText(getByTestId('manage-supplement-name'), value)
+      enterName('  ')
+      expect(getByTestId('manage-confirm-add')).toBeDisabled()
+      enterName('  Creatine  ')
+      fireEvent.changeText(getByTestId('manage-supplement-dosage'), ' 5g ')
+      press('manage-confirm-add')
+      press('manage-add-supplement')
+      enterName(' CREATINE ')
+      expect(getByTestId('manage-confirm-add')).toBeDisabled()
+      press('close-manage-modal')
+      expect(getByText('Unsaved changes')).toBeTruthy()
+      fireEvent.press(getByText('Save Changes'))
+      expect(mockOnSave).toHaveBeenCalledWith({
+        ...defaultSettings,
+        supplementSuggestions: [creatine],
+      })
+    })
+
+    it('uses the draft wake-up hour for new schedules and clears inactive dates', () => {
+      jest.useFakeTimers().setSystemTime(new Date(2026, 5, 15, 7, 30))
+      try {
+        const { getByTestId, getByText } = renderModal({
+          statRemindersSleepEnd: 7,
+          supplementSuggestions: [
+            creatine,
+            {
+              name: 'Zinc',
+              defaultDosage: '',
+              schedule: 'every_other_day',
+              scheduleStartDate: '2026-01-01',
+              scheduleActivatedDate: '2026-01-01',
+            },
+          ],
+        })
+        const press = (id: string) => fireEvent.press(getByTestId(id))
+        press('sleep-end-plus')
+        press('settings-manage-supplements')
+        press('manage-supplement-Creatine')
+        press('schedule-option-every_other_day')
+        press('manage-supplement-Zinc')
+        press('schedule-option-none')
+        press('close-manage-modal')
+        fireEvent.press(getByText('Save Changes'))
+        expect(mockOnSave.mock.calls[0][0].supplementSuggestions).toStrictEqual(
+          [
+            {
+              ...creatine,
+              schedule: 'every_other_day',
+              scheduleStartDate: '2026-06-14',
+              scheduleActivatedDate: '2026-06-14',
+            },
+            { name: 'Zinc', defaultDosage: '', schedule: 'none' },
+          ],
+        )
+      } finally {
+        jest.useRealTimers()
+      }
+    })
+  })
+
+  it('previews supplement times across midnight while editing quiet hours', () => {
+    const { getByTestId } = renderModal({
+      statRemindersSleepStart: 6,
+      statRemindersSleepEnd: 16,
+    })
+    const times = () => getByTestId('supplement-reminder-times').props.children
+    expect(times()).toBe('6:30 PM · 9:00 PM · 11:30 PM · 2:00 AM')
+    fireEvent.press(getByTestId('sleep-end-plus'))
+    expect(times()).toBe('7:15 PM · 9:30 PM · 11:45 PM · 2:00 AM')
+  })
+
+  it('links to device settings if notification permission is blocked', async () => {
+    ;(getPermissionsAsync as jest.Mock).mockResolvedValueOnce({
+      status: 'denied',
+    })
+    const open = jest.spyOn(Linking, 'openSettings').mockResolvedValueOnce()
+    const { findByTestId } = renderModal()
+    fireEvent.press(await findByTestId('open-notification-permissions'))
+    expect(open).toHaveBeenCalled()
+    open.mockRestore()
+  })
+
+  it('keeps individual choices across a master pause and saves them together', () => {
+    const { getByTestId, queryByTestId, getByText } = renderModal()
+    for (const id of ['supplement', 'journal', 'rest']) {
+      fireEvent(getByTestId(`toggle-${id}-reminders`), 'valueChange', false)
+    }
+    fireEvent(getByTestId('toggle-notifications'), 'valueChange', false)
+    expect(queryByTestId('toggle-rest-reminders')).toBeNull()
+    fireEvent(getByTestId('toggle-notifications'), 'valueChange', true)
+    expect(getByTestId('toggle-rest-reminders').props.value).toBe(false)
+    expect(getByTestId('toggle-stat-reminders').props.value).toBe(true)
+    fireEvent.press(getByText('Save Changes'))
+    expect(mockOnSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        notifications: {
+          enabled: true,
+          supplements: false,
+          rest: false,
+          journal: false,
+        },
+      }),
+    )
+  })
+
+  it('edits and resets individual times without restoring disabled slots', () => {
+    const { getByTestId, getByText } = renderModal()
+    fireEvent.press(getByTestId('edit-supplement-reminders'))
+    fireEvent(getByTestId('toggle-dose2'), 'valueChange', false)
+    fireEvent(
+      getByTestId('picker-dose1'),
+      'change',
+      { type: 'set' },
+      new Date(2026, 1, 1, 9, 25),
+    )
+    expect(getByTestId('supplement-reminder-times').props.children).toBe(
+      '9:25 AM · 4:00 PM · 7:00 PM',
+    )
+    fireEvent.press(getByTestId('reset-dose1'))
+    expect(getByTestId('supplement-reminder-times').props.children).toBe(
+      '10:00 AM · 4:00 PM · 7:00 PM',
+    )
+    fireEvent.press(getByText('Save Changes'))
+    expect(mockOnSave.mock.calls[0][0].notifications.slots).toMatchObject({
+      dose1: { minute: null },
+      dose2: { enabled: false },
+    })
+  })
+
+  it('keeps the previous time when an Android time dialog is dismissed', () => {
+    const os = Platform.OS
+    Platform.OS = 'android'
+    try {
+      const { getByTestId, queryByTestId } = renderModal()
+      fireEvent.press(getByTestId('edit-journal-reminders'))
+      fireEvent.press(getByTestId('time-journal'))
+      fireEvent(getByTestId('picker-journal'), 'change', { type: 'dismissed' })
+      expect(queryByTestId('picker-journal')).toBeNull()
+      expect(getByTestId('journal-reminders-times').props.children).toBe(
+        '7:00 PM',
+      )
+    } finally {
+      Platform.OS = os
+    }
+  })
+
   describe('stat reminders', () => {
     it('defaults to enabled when the setting is absent', () => {
       const { getByTestId } = renderModal()
@@ -436,13 +631,13 @@ describe('SettingsModal', () => {
       expect(getByTestId('sleep-end-text')).toBeTruthy()
     })
 
-    it('hides the quiet-window controls when reminders are turned off', () => {
+    it('keeps the shared quiet hours accessible with stats off', () => {
       const { getByTestId, queryByTestId } = renderModal()
 
       fireEvent(getByTestId('toggle-stat-reminders'), 'valueChange', false)
 
-      expect(queryByTestId('sleep-start-text')).toBeNull()
-      expect(queryByTestId('sleep-end-text')).toBeNull()
+      expect(queryByTestId('sleep-start-text')).toBeTruthy()
+      expect(queryByTestId('sleep-end-text')).toBeTruthy()
     })
 
     it('saves the disabled reminder preference', async () => {

@@ -11,7 +11,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  Alert,
 } from 'react-native'
 import { styled } from 'nativewind'
 import {
@@ -21,13 +20,14 @@ import {
   X,
   Scale,
   Flame,
-  Check,
   AlertTriangle,
-  Calendar,
   Download,
 } from 'lucide-react-native'
 import { BlurView } from 'expo-blur'
 import DateTimePicker from '@react-native-community/datetimepicker'
+import ManageSupplementsModal, {
+  confirmRemoveSupplement,
+} from './ManageSupplementsModal'
 import ExportDataModal from './ExportDataModal'
 import WebDatePicker from './WebDatePicker'
 
@@ -37,7 +37,6 @@ import { useSupplementLog } from '../hooks/useSupplementLog'
 import { DataHook } from '../hooks/useData'
 import {
   SupplementSuggestion,
-  SupplementScheduleType,
   getSupplementsDueToday,
   getUntakenSupplements,
   isSupplementDueOnDate,
@@ -53,16 +52,6 @@ const StyledTouchableOpacity = styled(TouchableOpacity)
 const StyledTextInput = styled(TextInput)
 const StyledBlurView = styled(BlurView)
 const StyledScrollView = styled(ScrollView)
-
-const DAY_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
-
-const SCHEDULE_OPTIONS: { value: SupplementScheduleType; label: string }[] = [
-  { value: 'none', label: 'Not Scheduled' },
-  { value: 'daily', label: 'Daily' },
-  { value: 'twice_daily', label: 'Twice Daily' },
-  { value: 'specific_days', label: 'Specific Days' },
-  { value: 'every_other_day', label: 'Every Other Day' },
-]
 
 interface JournalScreenProps {
   visible: boolean
@@ -113,8 +102,6 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
   const [searchQuery, setSearchQuery] = useState('')
   const [dosageQuery, setDosageQuery] = useState('')
   const [isSearchFocused, setIsSearchFocused] = useState(false)
-  const [scheduleModalSupp, setScheduleModalSupp] =
-    useState<SupplementSuggestion | null>(null)
   const [manageModalVisible, setManageModalVisible] = useState(false)
   const [exportModalVisible, setExportModalVisible] = useState(false)
   const {
@@ -186,58 +173,6 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
     return [...forgotList, ...otherList]
   }, [suggestions, dateValue, journalEntries, supplementsList, dayRolloverHour])
 
-  const handleUpdateSchedule = useCallback(
-    async (
-      suppName: string,
-      schedule: SupplementScheduleType,
-      scheduleDays?: number[],
-    ) => {
-      const currentSuggestions = dataHook.settings.supplementSuggestions || []
-      const updatedSuggestions = currentSuggestions.map((s) => {
-        if (s.name.toLowerCase() === suppName.toLowerCase()) {
-          const updated: SupplementSuggestion = { ...s, schedule }
-          if (schedule === 'specific_days') {
-            updated.scheduleDays = scheduleDays || []
-          } else {
-            delete updated.scheduleDays
-          }
-          if (schedule === 'every_other_day' && !s.scheduleStartDate) {
-            updated.scheduleStartDate = getJournalDateKey(
-              new Date(),
-              dayRolloverHour,
-            )
-          } else if (schedule !== 'every_other_day') {
-            delete updated.scheduleStartDate
-          }
-          // Track when the schedule was activated (only set if not already present)
-          if (schedule !== 'none' && !s.scheduleActivatedDate) {
-            // Journal-day key: see the migration stamp above.
-            updated.scheduleActivatedDate = getJournalDateKey(
-              new Date(),
-              dayRolloverHour,
-            )
-          } else if (schedule === 'none') {
-            delete updated.scheduleActivatedDate
-          }
-          return updated
-        }
-        return s
-      })
-      await dataHook.saveSettings(
-        { ...dataHook.settings, supplementSuggestions: updatedSuggestions },
-        user,
-      )
-      // Keep the accordion open with updated data
-      const updatedSupp = updatedSuggestions.find(
-        (s) => s.name.toLowerCase() === suppName.toLowerCase(),
-      )
-      if (updatedSupp) {
-        setScheduleModalSupp(updatedSupp)
-      }
-    },
-    [dataHook, user, dayRolloverHour],
-  )
-
   const weightLookup = useMemo(() => {
     const lookup: Record<string, number> = {}
     weightLogs.forEach((log) => {
@@ -266,50 +201,8 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
     return lookup
   }, [calorieLogs])
 
-  const handleRemoveSuggestion = (nameToRemove: string) => {
-    const performDelete = async () => {
-      const currentSuggestions = dataHook.settings.supplementSuggestions || []
-      const updatedSuggestions = currentSuggestions.filter(
-        (s) => s.name.toLowerCase() !== nameToRemove.toLowerCase(),
-      )
-      await dataHook.saveSettings(
-        {
-          ...dataHook.settings,
-          supplementSuggestions: updatedSuggestions,
-        },
-        user,
-      )
-    }
-
-    if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.confirm) {
-        if (
-          window.confirm(
-            `Are you sure you want to delete "${nameToRemove}" from popular supplements?`,
-          )
-        ) {
-          performDelete()
-        }
-      } else {
-        performDelete()
-      }
-    } else {
-      Alert.alert(
-        'Delete Supplement',
-        `Are you sure you want to delete "${nameToRemove}" from popular supplements?`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Delete',
-            style: 'destructive',
-            onPress: () => {
-              performDelete()
-            },
-          },
-        ],
-      )
-    }
-  }
+  const saveSuggestions = (supplementSuggestions: SupplementSuggestion[]) =>
+    dataHook.saveSettings({ ...dataHook.settings, supplementSuggestions }, user)
 
   const loadEntries = useCallback(async () => {
     if (isLoading) return
@@ -920,7 +813,13 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
                             </StyledTouchableOpacity>
                             <StyledTouchableOpacity
                               testID={`remove-suggestion-${supp.name}`}
-                              onPress={() => handleRemoveSuggestion(supp.name)}
+                              onPress={() =>
+                                confirmRemoveSupplement(
+                                  supp.name,
+                                  suggestions,
+                                  saveSuggestions,
+                                )
+                              }
                               className="bg-zinc-800 hover:bg-zinc-700 p-0.5 rounded"
                               hitSlop={{
                                 top: 8,
@@ -1071,216 +970,14 @@ const JournalScreen: React.FC<JournalScreenProps> = ({
         </KeyboardAvoidingView>
 
         {/* Manage Supplements Modal — nested inside edit modal for iOS */}
-        <Modal
-          animationType={Platform.OS === 'web' ? 'none' : 'slide'}
-          transparent={true}
-          visible={manageModalVisible}
-          onRequestClose={() => setManageModalVisible(false)}>
-          <StyledBlurView
-            intensity={25}
-            tint="dark"
-            className="flex-1 justify-end bg-black/60">
-            <StyledView className="bg-zinc-900 border-t border-zinc-800 rounded-t-3xl shadow-2xl max-h-[85%]">
-              <StyledView className="flex-row justify-between items-center px-6 pt-6 pb-3">
-                <StyledText className="text-white text-lg font-black">
-                  Manage Supplements
-                </StyledText>
-                <StyledTouchableOpacity
-                  testID="close-manage-modal"
-                  onPress={() => setManageModalVisible(false)}
-                  className="bg-zinc-800 p-1.5 rounded-full">
-                  <X color="#a1a1aa" size={16} />
-                </StyledTouchableOpacity>
-              </StyledView>
-              <StyledText className="text-zinc-400 text-[11px] font-semibold px-6 mb-4">
-                Set a schedule to track daily intake. Tap a supplement to
-                configure.
-              </StyledText>
-              <StyledScrollView
-                contentContainerStyle={{
-                  paddingHorizontal: 24,
-                  paddingBottom: 32,
-                }}
-                showsVerticalScrollIndicator={true}
-                keyboardShouldPersistTaps="handled">
-                {suggestions.map((supp, idx) => {
-                  const isExpanded = scheduleModalSupp?.name === supp.name
-                  const scheduleLabel =
-                    !supp.schedule || supp.schedule === 'none'
-                      ? 'Not scheduled'
-                      : supp.schedule === 'daily'
-                        ? 'Daily'
-                        : supp.schedule === 'twice_daily'
-                          ? 'Twice Daily'
-                          : supp.schedule === 'specific_days'
-                            ? (supp.scheduleDays || [])
-                                .map((d) => DAY_LABELS[d])
-                                .join(', ')
-                            : 'Every other day'
-
-                  return (
-                    <StyledView key={idx} className="mb-2">
-                      <StyledTouchableOpacity
-                        testID={`manage-supplement-${supp.name}`}
-                        onPress={() =>
-                          setScheduleModalSupp(isExpanded ? null : supp)
-                        }
-                        activeOpacity={0.7}
-                        className={`flex-row items-center justify-between p-3.5 rounded-2xl border ${
-                          isExpanded
-                            ? 'bg-indigo-500/10 border-indigo-500/25'
-                            : 'bg-zinc-950 border-zinc-800'
-                        }`}>
-                        <StyledView className="flex-1">
-                          <StyledText className="text-white text-sm font-bold">
-                            {supp.name}
-                          </StyledText>
-                          <StyledView className="flex-row items-center gap-2 mt-0.5">
-                            {supp.defaultDosage ? (
-                              <StyledText className="text-zinc-400 text-[11px] font-medium">
-                                {supp.defaultDosage}
-                              </StyledText>
-                            ) : null}
-                            <StyledView
-                              className={`flex-row items-center gap-1 px-1.5 py-0.5 rounded ${
-                                supp.schedule && supp.schedule !== 'none'
-                                  ? 'bg-indigo-500/15'
-                                  : 'bg-zinc-800'
-                              }`}>
-                              <Calendar
-                                color={
-                                  supp.schedule && supp.schedule !== 'none'
-                                    ? '#818cf8'
-                                    : '#52525b'
-                                }
-                                size={8}
-                              />
-                              <StyledText
-                                className={`text-[11px] font-bold ${
-                                  supp.schedule && supp.schedule !== 'none'
-                                    ? 'text-indigo-400'
-                                    : 'text-zinc-600'
-                                }`}>
-                                {scheduleLabel}
-                              </StyledText>
-                            </StyledView>
-                          </StyledView>
-                        </StyledView>
-                        <StyledTouchableOpacity
-                          testID={`remove-manage-${supp.name}`}
-                          onPress={() => {
-                            handleRemoveSuggestion(supp.name)
-                          }}
-                          className="ml-3"
-                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                          <Trash2 color="#52525b" size={14} />
-                        </StyledTouchableOpacity>
-                      </StyledTouchableOpacity>
-
-                      {/* Expanded schedule config */}
-                      {isExpanded && (
-                        <StyledView className="bg-zinc-950 border border-zinc-800 border-t-0 rounded-b-2xl -mt-1 pt-3 px-3.5 pb-3">
-                          <StyledView className="gap-1.5 mb-3">
-                            {SCHEDULE_OPTIONS.map((opt) => {
-                              const isActive =
-                                (supp.schedule ?? 'none') === opt.value
-                              return (
-                                <StyledTouchableOpacity
-                                  key={opt.value}
-                                  testID={`schedule-option-${opt.value}`}
-                                  onPress={() =>
-                                    handleUpdateSchedule(
-                                      supp.name,
-                                      opt.value,
-                                      opt.value === 'specific_days'
-                                        ? supp.scheduleDays || []
-                                        : undefined,
-                                    )
-                                  }
-                                  activeOpacity={0.7}
-                                  className={`flex-row items-center justify-between py-2.5 px-3 rounded-xl border ${
-                                    isActive
-                                      ? 'bg-indigo-500/15 border-indigo-500/30'
-                                      : 'bg-zinc-900 border-zinc-800/50'
-                                  }`}>
-                                  <StyledText
-                                    className={`text-xs font-bold ${
-                                      isActive
-                                        ? 'text-indigo-400'
-                                        : 'text-zinc-400'
-                                    }`}>
-                                    {opt.label}
-                                  </StyledText>
-                                  {isActive && (
-                                    <Check color="#818cf8" size={14} />
-                                  )}
-                                </StyledTouchableOpacity>
-                              )
-                            })}
-                          </StyledView>
-
-                          {/* Day picker for specific_days */}
-                          {(supp.schedule ?? 'none') === 'specific_days' && (
-                            <StyledView>
-                              <StyledText className="text-zinc-400 text-[11px] font-black tracking-wider uppercase mb-2">
-                                Select Days
-                              </StyledText>
-                              <StyledView className="flex-row justify-between gap-1.5">
-                                {DAY_LABELS.map((label, dayIndex) => {
-                                  const isSelected = (
-                                    supp.scheduleDays || []
-                                  ).includes(dayIndex)
-                                  return (
-                                    <StyledTouchableOpacity
-                                      key={dayIndex}
-                                      testID={`schedule-day-${dayIndex}`}
-                                      onPress={() => {
-                                        const currentDays =
-                                          supp.scheduleDays || []
-                                        const newDays = isSelected
-                                          ? currentDays.filter(
-                                              (d) => d !== dayIndex,
-                                            )
-                                          : [...currentDays, dayIndex].sort()
-                                        setScheduleModalSupp({
-                                          ...supp,
-                                          scheduleDays: newDays,
-                                        })
-                                        handleUpdateSchedule(
-                                          supp.name,
-                                          'specific_days',
-                                          newDays,
-                                        )
-                                      }}
-                                      activeOpacity={0.7}
-                                      className={`flex-1 items-center py-2 rounded-lg border ${
-                                        isSelected
-                                          ? 'bg-indigo-500/20 border-indigo-500/30'
-                                          : 'bg-zinc-900 border-zinc-800'
-                                      }`}>
-                                      <StyledText
-                                        className={`text-xs font-black ${
-                                          isSelected
-                                            ? 'text-indigo-400'
-                                            : 'text-zinc-400'
-                                        }`}>
-                                        {label}
-                                      </StyledText>
-                                    </StyledTouchableOpacity>
-                                  )
-                                })}
-                              </StyledView>
-                            </StyledView>
-                          )}
-                        </StyledView>
-                      )}
-                    </StyledView>
-                  )
-                })}
-              </StyledScrollView>
-            </StyledView>
-          </StyledBlurView>
-        </Modal>
+        {manageModalVisible && (
+          <ManageSupplementsModal
+            suggestions={suggestions}
+            dayRolloverHour={dayRolloverHour}
+            onChange={saveSuggestions}
+            onClose={() => setManageModalVisible(false)}
+          />
+        )}
       </Modal>
 
       <ExportDataModal

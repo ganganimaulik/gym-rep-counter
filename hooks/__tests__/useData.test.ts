@@ -154,7 +154,18 @@ describe('useData Hook', () => {
 
     it('should save settings to AsyncStorage and Firestore', async () => {
       const { result } = renderHook(() => useData())
-      const newSettings = { ...defaultSettings, volume: 0.5 }
+      const newSettings = {
+        ...defaultSettings,
+        volume: 0.5,
+        notifications: {
+          rest: false,
+          slots: {
+            dose1: { minute: 555 },
+            dose2: { enabled: false },
+            journal: { minute: null },
+          },
+        },
+      }
 
       await act(async () => {
         await result.current.saveSettings(newSettings, mockUser)

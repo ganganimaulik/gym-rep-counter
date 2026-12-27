@@ -8,6 +8,7 @@ import {
 import { useSharedValue, runOnJS, SharedValue } from 'react-native-reanimated'
 import { Settings, Exercise } from './useData'
 import { AudioHandler } from './useAudio'
+import { restAlertsEnabled } from '../utils/reminderPreferences'
 import { Platform } from 'react-native'
 import {
   startWorkoutActivity,
@@ -191,6 +192,7 @@ export function useWorkoutTimer(
     [clearTimer],
   )
 
+  const [restTarget, setRestTarget] = useState(0)
   const startRest = useCallback(() => {
     // If we have existing elapsed time (from a pause), use it.
     // Otherwise start from 0.
@@ -224,19 +226,8 @@ export function useWorkoutTimer(
     wState.current.phase = PHASES.REST
     // Adjust phaseStart so that (Date.now() - phaseStart) equals initialElapsed
     wState.current.phaseStart = Date.now() - initialElapsed * 1000
+    setRestTarget(wState.current.phaseStart + settings.restSeconds * 1000)
     wState.current.lastSpokenSecond = -1
-
-    // Lock-screen fallback for the rest target: fires even if Live Activities
-    // are disabled or the phone is muted. Cancelled if rest exits early
-    // (see the rest-notification effect below). No-ops if already past target.
-    if (activeExercise) {
-      scheduleRestEndNotification({
-        secondsFromNow: settings.restSeconds - initialElapsed,
-        exerciseName: activeExercise.name,
-        set: wState.current.set,
-        totalSets: activeExercise.sets ?? settings.maxSets,
-      })
-    }
 
     // We need to track if we have already spoken the "Rest Complete" message for this session
     // to avoid speaking it blindly if we resume after the target.
@@ -265,7 +256,7 @@ export function useWorkoutTimer(
       schedule(1000 - (Date.now() % 1000), tick, false)
     }
     tick()
-  }, [settings, queueSpeak, schedule, statusText, updateUI, activeExercise])
+  }, [settings, queueSpeak, schedule, statusText, updateUI])
 
   const fullReset = useCallback(() => {
     clearTimer()
@@ -926,16 +917,42 @@ export function useWorkoutTimer(
     settings.maxSets,
   ])
 
-  // Cancel the pending rest-end notification whenever rest stops being
-  // active (set started early, workout stopped, pause). Scheduling happens
-  // in startRest, which knows the exact rest anchor time.
+  // Apply preference changes to a running rest without restarting the timer.
+  // A manual log can start another rest with the same phase and pause flags.
+  const restEnabled = restAlertsEnabled(settings)
+  const restPending = useRef(false)
   useEffect(() => {
-    if (Platform.OS === 'web') return
-    const isResting = ui.phase === PHASE_DISPLAY[PHASES.REST]
-    if (!isResting || ui.isPaused) {
-      cancelRestEndNotification()
+    if (
+      !restEnabled ||
+      ui.isPaused ||
+      ui.phase !== PHASE_DISPLAY[PHASES.REST] ||
+      !activeExercise
+    ) {
+      if (restPending.current) void cancelRestEndNotification()
+      restPending.current = false
+      return
     }
-  }, [ui.phase, ui.isPaused])
+    const secondsFromNow = (restTarget - Date.now()) / 1000
+    if (secondsFromNow <= 0) {
+      if (restPending.current) void cancelRestEndNotification()
+      restPending.current = false
+      return
+    }
+    restPending.current = true
+    void scheduleRestEndNotification({
+      secondsFromNow,
+      exerciseName: activeExercise.name,
+      set: wState.current.set,
+      totalSets: activeExercise.sets ?? settings.maxSets,
+    })
+  }, [
+    restEnabled,
+    ui.phase,
+    ui.isPaused,
+    restTarget,
+    activeExercise,
+    settings.maxSets,
+  ])
 
   // Also clean up on unmount
   useEffect(() => {

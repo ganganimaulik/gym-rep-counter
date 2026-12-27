@@ -8,6 +8,7 @@ import {
   buildBedtimeReminderBody,
   buildSupplementReminderSignature,
   getRequiredIntakeCount,
+  getSupplementReminderMinutes,
   getLocalDateKey,
   getJournalDayDate,
   getJournalDateKey,
@@ -539,6 +540,18 @@ describe('supplementSchedule', () => {
     test('returns false for empty entries', () => {
       expect(hasJournalEntryForDate([], new Date(2026, 6, 6))).toBe(false)
     })
+  })
+
+  test('four distinct local slots fall within every configurable waking window', () => {
+    for (let wake = 0; wake < 24; wake++) {
+      for (let hours = 1; hours <= 24; hours++) {
+        const slots = getSupplementReminderMinutes((wake + hours) % 24, wake)
+        expect(slots).toHaveLength(4)
+        expect(slots[0]).toBeGreaterThan(wake * 60)
+        expect(slots[3]).toBeLessThan((wake + hours) * 60)
+        expect(slots.every((slot, i) => !i || slot > slots[i - 1])).toBe(true)
+      }
+    }
   })
 
   describe('buildBedtimeReminderBody', () => {

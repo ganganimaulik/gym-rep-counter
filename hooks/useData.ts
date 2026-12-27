@@ -225,6 +225,7 @@ function overlayHistory(
 
 // Interfaces
 export interface Settings {
+  notifications?: import('../utils/reminderPreferences').NotificationPreferences
   equipment?: import('../utils/equipment').Equipment
   countdownSeconds: number
   restSeconds: number

@@ -5,7 +5,10 @@ import {
 } from 'firebase/functions'
 import { auth } from './firebase'
 
-export type PushEventTime = { at: number; kind: 'stats' | 'evening' | 'rest' }
+export type PushEventTime = {
+  at: number
+  kind: 'stats' | 'evening' | 'supplement' | 'journal' | 'rest'
+}
 const preference = 'rep-counter-push-user'
 let functions: ReturnType<typeof getFunctions> | undefined
 

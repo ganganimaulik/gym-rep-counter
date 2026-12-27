@@ -120,6 +120,45 @@ describe('useWorkoutTimer', () => {
     },
   )
 
+  it('applies the rest and master switches during a running timer without moving its target', () => {
+    const { scheduleRestEndNotification, cancelRestEndNotification } =
+      jest.requireMock('../../utils/restNotification')
+    const { result, rerender } = renderHook(
+      (notifications: Settings['notifications']) =>
+        useWorkoutTimer(
+          { ...defaultSettings, notifications },
+          mockAudioHandler,
+          activeExercise,
+          mockOnSetComplete,
+          1,
+        ),
+      { initialProps: { rest: false } },
+    )
+    act(() => result.current.continueToNextPhase())
+    expect(scheduleRestEndNotification).not.toHaveBeenCalled()
+    act(() => jest.advanceTimersByTime(1000))
+    rerender({ rest: true })
+    expect(scheduleRestEndNotification).toHaveBeenLastCalledWith(
+      expect.objectContaining({ secondsFromNow: 4 }),
+    )
+    rerender({ enabled: false })
+    expect(cancelRestEndNotification).toHaveBeenCalledTimes(1)
+    act(() => jest.advanceTimersByTime(1000))
+    rerender({ enabled: true })
+    expect(scheduleRestEndNotification).toHaveBeenLastCalledWith(
+      expect.objectContaining({ secondsFromNow: 3 }),
+    )
+    rerender({ rest: false })
+    expect(cancelRestEndNotification).toHaveBeenCalledTimes(2)
+    act(() => jest.advanceTimersByTime(4000))
+    expect(result.current.isRestComplete).toBe(true)
+    expect(mockQueueSpeak).toHaveBeenCalledWith('Rest target reached.', {
+      priority: true,
+    })
+    rerender({ rest: true })
+    expect(scheduleRestEndNotification).toHaveBeenCalledTimes(2)
+  })
+
   it('restarts rest after each manual set without opening timed set completion', () => {
     const exercise = { ...activeExercise, sets: 3 }
     const { result } = renderHook(() =>

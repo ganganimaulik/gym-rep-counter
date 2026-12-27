@@ -1,8 +1,10 @@
+import type { JournalEntry } from '../../declarations'
 import {
   setupReminders,
   cancelAllReminders,
-  listenForStatReminders,
+  listenForTodayReminders,
   DAILY_STATS_TYPE,
+  SUPPLEMENT_TYPE,
 } from '../notifications'
 
 // Mock expo-notifications
@@ -62,6 +64,50 @@ describe('notifications', () => {
       })
       afterEach(() => {
         jest.useRealTimers()
+      })
+
+      test('schedules only selected stats, skips muted slots and respects custom minutes', async () => {
+        await setupReminders(
+          {
+            ...baseSettings,
+            notifications: {
+              weight: false,
+              slots: { evening: { minute: 1105 } },
+            },
+          },
+          [],
+          [],
+          [],
+        )
+        expect(today()).toHaveLength(1)
+        expect(today()[0].trigger.date).toEqual(new Date(2026, 5, 1, 18, 25))
+        expect(today()[0].content.body).toBe('Log your calories for today.')
+        mockScheduleNotification.mockClear()
+        await setupReminders(
+          {
+            ...baseSettings,
+            notifications: {
+              calories: false,
+              slots: { morning: { enabled: false } },
+            },
+          },
+          [],
+          [],
+          [],
+        )
+        expect(today()).toHaveLength(1)
+        expect(today()[0].content.body).toBe('Log your weight for today.')
+        mockScheduleNotification.mockClear()
+        await setupReminders(
+          {
+            ...baseSettings,
+            notifications: { weight: false, calories: false },
+          },
+          [],
+          [],
+          [],
+        )
+        expect(stats()).toHaveLength(0)
       })
 
       test('prompts for weight after waking and both missing stats before bed', async () => {
@@ -124,19 +170,38 @@ describe('notifications', () => {
         await first
         expect(mockCancelScheduled).toHaveBeenCalledWith('late-stat')
       })
-      test('opens Today only for a stat notification', () => {
+      test('opens Today for stats and supplements, ignoring rest alerts', () => {
         const remove = jest.fn()
         mockResponses.mockReturnValueOnce({ remove })
         const open = jest.fn()
-        const dispose = listenForStatReminders(open)
+        const dispose = listenForTodayReminders(open)
         const handle = mockResponses.mock.calls[0][0]
-        for (const type of ['rest-end', DAILY_STATS_TYPE])
+        for (const type of ['rest-end', DAILY_STATS_TYPE, SUPPLEMENT_TYPE])
           handle({ notification: { request: { content: { data: { type } } } } })
-        expect(open).toHaveBeenCalledTimes(1)
-        expect(mockClearResponse).toHaveBeenCalledTimes(1)
+        expect(open).toHaveBeenCalledTimes(2)
+        expect(mockClearResponse).toHaveBeenCalledTimes(2)
         dispose()
         expect(remove).toHaveBeenCalled()
       })
+    })
+
+    test('master off clears pending alerts including rest without asking for permission', async () => {
+      mockGetAllScheduled.mockResolvedValueOnce([
+        { identifier: 'rest', content: { data: { type: 'rest-end' } } },
+        {
+          identifier: 'supplements',
+          content: { data: { type: SUPPLEMENT_TYPE } },
+        },
+      ])
+      await setupReminders(
+        { ...baseSettings, notifications: { enabled: false } },
+        [],
+        [],
+        [],
+      )
+      expect(mockRequestPermissions).not.toHaveBeenCalled()
+      expect(mockCancelScheduled).toHaveBeenCalledTimes(2)
+      expect(mockScheduleNotification).not.toHaveBeenCalled()
     })
 
     test('requests notification permissions', async () => {
@@ -278,30 +343,197 @@ describe('notifications', () => {
       })
     })
 
-    test('bedtime reminder includes supplement info for today', async () => {
-      const settings: any = {
-        ...baseSettings,
-        supplementSuggestions: [
-          { name: 'Creatine', defaultDosage: '5g', schedule: 'daily' },
-        ],
-      }
+    describe('supplement reminders', () => {
+      const entry = (date: Date, ...names: string[]): JournalEntry => ({
+        id: 'entry',
+        date: { toDate: () => date } as JournalEntry['date'],
+        note: '',
+        supplements: names.map((name) => ({ name, dosage: '1' })),
+      })
+      const reminders = () =>
+        mockScheduleNotification.mock.calls
+          .map(([request]) => request)
+          .filter((n) => n.content.data?.type === SUPPLEMENT_TYPE)
+      const today = () =>
+        reminders().filter((n) => n.trigger.date.getDate() === 1)
 
-      // No journal entries for today, so today's reminder should include Creatine
-      await setupReminders(settings, [], [], [])
+      beforeEach(() => {
+        jest.useFakeTimers()
+        jest.setSystemTime(new Date(2026, 5, 1, 6))
+      })
+      afterEach(() => jest.useRealTimers())
 
-      // Check that at least one bedtime reminder mentions supplements
-      const bedtimeReminders = mockScheduleNotification.mock.calls.filter(
-        (call: any[]) => {
-          const title = call[0].content.title
-          return title === 'Evening Reminder 🌙'
+      test.each([
+        [true, true, 4, 1],
+        [true, false, 4, 0],
+        [false, true, 0, 1],
+        [false, false, 0, 0],
+      ] as const)(
+        'supplements %s and journal %s are independent even at the same time',
+        async (supplements, journal, expectedDoses, expectedJournal) => {
+          await setupReminders(
+            {
+              ...baseSettings,
+              statRemindersEnabled: false,
+              notifications: { supplements, journal },
+            },
+            [],
+            [],
+            [],
+          )
+          const bodies = mockScheduleNotification.mock.calls
+            .filter(([n]) => n.trigger.date.getDate() === 1)
+            .map(([n]) => n.content.body)
+          expect(
+            bodies.filter((body) => body.includes('Creatine')),
+          ).toHaveLength(expectedDoses)
+          expect(
+            bodies.filter((body) => body.includes('journal')),
+          ).toHaveLength(expectedJournal)
+          expect(bodies).toHaveLength(Math.max(expectedDoses, expectedJournal))
         },
       )
 
-      // The first one scheduled (for today if it hasn't passed, or future days)
-      // should have a body mentioning supplements or generic reminder
-      expect(bedtimeReminders.length).toBeGreaterThan(0)
-      const firstReminder = bedtimeReminders[0][0]
-      expect(firstReminder.content.body).toBeTruthy()
+      test('deduplicates times, skips quiet and disabled slots and separates the journal', async () => {
+        await setupReminders(
+          {
+            ...baseSettings,
+            statRemindersEnabled: false,
+            notifications: {
+              slots: {
+                dose1: { minute: 555 },
+                dose2: { minute: 555 },
+                dose3: { enabled: false },
+                dose4: { minute: 23 * 60 },
+                journal: { minute: 1120 },
+              },
+            },
+          },
+          [],
+          [],
+          [],
+        )
+        expect(mockScheduleNotification).toHaveBeenCalledTimes(20)
+        expect(today()[0].trigger.date).toEqual(new Date(2026, 5, 1, 9, 15))
+        expect(today()[0].content.body).not.toContain('journal')
+        const second = mockScheduleNotification.mock.calls[1][0]
+        expect(second.trigger.date).toEqual(new Date(2026, 5, 1, 18, 40))
+        expect(second.content.body).not.toContain('Missing')
+        expect(second.content.body).toContain('journal')
+      })
+
+      test('keeps the soonest 63 reminders on iOS when every type has its own time', async () => {
+        await setupReminders(
+          {
+            ...baseSettings,
+            notifications: { slots: { journal: { minute: 20 * 60 } } },
+          },
+          [],
+          [],
+          [],
+        )
+        expect(mockScheduleNotification).toHaveBeenCalledTimes(63)
+        expect(mockScheduleNotification.mock.calls[62][0].trigger.date).toEqual(
+          new Date(2026, 5, 9, 21),
+        )
+      })
+
+      test('four grouped alerts per day, only the last includes the journal prompt', async () => {
+        await setupReminders(baseSettings, [], [], [])
+        expect(mockScheduleNotification).toHaveBeenCalledTimes(60)
+        expect(reminders()).toHaveLength(40)
+        expect(today().map((n) => n.trigger.date.getHours())).toEqual([
+          10, 13, 16, 19,
+        ])
+        today().forEach((n, i) => {
+          expect(n.content.body).toContain('Creatine, Fish Oil')
+          expect(n.content.body.includes('journal')).toBe(i === 3)
+        })
+      })
+
+      test('keeps only future slots and missing doses, cancels on completion and restores on removal', async () => {
+        const now = new Date(2026, 5, 1, 13)
+        jest.setSystemTime(now)
+        const settings = {
+          ...baseSettings,
+          statRemindersEnabled: false,
+          supplementSuggestions: [
+            baseSettings.supplementSuggestions[0],
+            { name: 'Fish Oil', defaultDosage: '1', schedule: 'twice_daily' },
+          ],
+        }
+        const partial = entry(now, 'creatine', 'FISH OIL')
+        await setupReminders(settings, [], [], [partial])
+        expect(today().map((n) => n.trigger.date.getHours())).toEqual([16, 19])
+        for (const n of today())
+          expect(n.content.body).toBe('💊 Missing: Fish Oil')
+
+        mockGetAllScheduled.mockResolvedValueOnce(
+          today().map((n, i) => ({ ...n, identifier: 'pending-' + i })),
+        )
+        mockScheduleNotification.mockClear()
+        await setupReminders(
+          settings,
+          [],
+          [],
+          [entry(now, 'Creatine', 'Fish Oil', 'Fish Oil')],
+        )
+        expect(mockCancelScheduled).toHaveBeenCalledWith('pending-0')
+        expect(mockCancelScheduled).toHaveBeenCalledWith('pending-1')
+        expect(today()).toHaveLength(0)
+        expect(reminders()).toHaveLength(36)
+
+        mockScheduleNotification.mockClear()
+        await setupReminders(settings, [], [], [partial])
+        expect(today()).toHaveLength(2)
+      })
+
+      test('checks each day against schedules, activation and yesterday’s intake', async () => {
+        await setupReminders(
+          {
+            ...baseSettings,
+            statRemindersEnabled: false,
+            supplementSuggestions: [
+              { name: 'Optional', schedule: 'none' },
+              { name: 'Alternate', schedule: 'every_other_day' },
+              { name: 'Tuesday', schedule: 'specific_days', scheduleDays: [2] },
+              {
+                name: 'New',
+                schedule: 'daily',
+                scheduleActivatedDate: '2026-06-03',
+              },
+            ],
+          },
+          [],
+          [],
+          [entry(new Date(2026, 5, 1, 1), 'alternate')],
+        )
+        expect(today()).toHaveLength(0)
+        const first = mockScheduleNotification.mock.calls[0][0]
+        expect(first.trigger.date).toEqual(new Date(2026, 5, 1, 19))
+        expect(first.content.body).not.toContain('Missing')
+        expect(reminders()[0].content.body).toBe(
+          '💊 Missing: Alternate, Tuesday',
+        )
+        expect(reminders()[4].content.body).toBe('💊 Missing: Alternate, New')
+      })
+
+      test('after-midnight slots use the preceding journal day for a night worker', async () => {
+        jest.setSystemTime(new Date(2026, 5, 2, 0, 15))
+        await setupReminders(
+          {
+            ...baseSettings,
+            statRemindersSleepStart: 6,
+            statRemindersSleepEnd: 16,
+          },
+          [],
+          [],
+          [entry(new Date(2026, 5, 1, 18), 'Fish Oil')],
+        )
+        expect(reminders()[0].trigger.date).toEqual(new Date(2026, 5, 2, 2))
+        expect(reminders()[0].content.body).toBe('💊 Missing: Creatine')
+        expect(reminders()[1].content.body).toContain('Creatine, Fish Oil')
+      })
     })
 
     test('cancels previous setup runs if a new run is triggered concurrently', async () => {
@@ -323,8 +555,8 @@ describe('notifications', () => {
       // Restore simple resolved value
       mockScheduleNotification.mockResolvedValue('notification-id')
 
-      // Up to two check-ins and one journal reminder per day for ten days.
-      expect(mockScheduleNotification.mock.calls.length).toBeLessThanOrEqual(30)
+      // Two check-ins and four supplement slots per day for ten days.
+      expect(mockScheduleNotification.mock.calls.length).toBeLessThanOrEqual(60)
     })
   })
 

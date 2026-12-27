@@ -10,7 +10,11 @@ Open the HTTPS site while online and choose **Install app** in Chrome or **Share
 
 When an update is ready, a circular arrow appears beside Settings on **Today** and a **Reload** button appears in Settings. Finish any active timer and save your edits, then tap either control while online. Both controls stay hidden when the app is up to date.
 
-For push notifications on iOS 16.4 or later, open the Home Screen app, sign in with Google, then choose **Settings → Reminders → Enable notifications** and allow the prompt. You should receive a test alert. Rest, daily stats and evening reminders need internet access and the [Firebase push backend](functions/README.md). Reopen the app at least every ten days to refresh reminders.
+For push notifications on iOS 16.4 or later, open the Home Screen app, sign in with Google, then choose **Settings → Notifications → Enable notifications** and allow the prompt. You should receive a test alert. Rest, daily stats, supplement and journal reminders need internet access and the [Firebase push backend](functions/README.md). Reopen the app at least every ten days to refresh reminders.
+
+Under **Settings → Notifications**, pause all alerts or choose supplements, daily stats, journal and rest completion individually. Tap **Edit** to change times, switch individual reminders on or off, or select weight and calories separately. Tap **Save Changes** to apply your choices. Automatic times follow your quiet hours. Custom times inside quiet hours are skipped. Rest alerts follow the workout timer and leave voice cues unchanged.
+
+Supplement reminders default to 10 AM, 1 PM, 4 PM and 7 PM local time. They stop when you log all scheduled doses. A journal reminder at the same time shares the alert when you still need to make an entry. Web push keeps supplement names on your device.
 
 To test locally, run `npm run build:web` followed by `npx http-server dist -p 8081` and open http://localhost:8081. The service worker is only included in the production web export. Use a separate port or browser profile for Metro development.
 
