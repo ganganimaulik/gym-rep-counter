@@ -59,6 +59,56 @@ self.addEventListener('fetch', (event) => {
   }
 })
 
+// This private cache is separate from the versioned web bundles. Match
+// both the scheduled instant (pushes can be late) and the current device key.
+async function individualAlerts(at) {
+  if (!Number.isSafeInteger(at)) return
+  const response = await caches.match('/individual-supplements', {
+    cacheName: 'supplement-alerts-v1',
+  })
+  if (!response) return
+  const { key, alerts } = await response.json()
+  const subscription = await self.registration.pushManager.getSubscription()
+  if (key && key === subscription?.toJSON().keys?.p256dh) return alerts[at]
+}
+
+function showAlert(kind, title, body, tag = kind) {
+  return self.registration.showNotification(title || 'Rep Counter', {
+    body: body || 'Open Rep Counter for your reminder.',
+    icon: '/icon-192.png',
+    renotify: kind === 'supplement',
+    tag: 'rep-counter-' + (tag || 'reminder'),
+    data: { screen: kind === 'rest' ? 'workout' : 'today' },
+  })
+}
+
+async function showPush({ title, body, kind, at }) {
+  if (kind === 'supplement' || kind === 'evening') {
+    const slot = await individualAlerts(at).catch(() => null)
+    if (slot?.names?.length) {
+      const alerts = slot.names.map((name) =>
+        showAlert(
+          'supplement',
+          'Important supplement 💊',
+          `${name} is still due today.`,
+          'important-' + name.toLowerCase(),
+        ),
+      )
+      if (slot.grouped) alerts.push(showAlert(kind, title, body))
+      else if (kind === 'evening')
+        alerts.push(
+          showAlert(
+            'journal',
+            'Journal reminder',
+            'Remember to make a journal entry today.',
+          ),
+        )
+      return Promise.all(alerts)
+    }
+  }
+  return showAlert(kind, title, body)
+}
+
 self.addEventListener('push', (event) => {
   let message
   try {
@@ -66,17 +116,7 @@ self.addEventListener('push', (event) => {
   } catch {
     /* Always display an incoming push. */
   }
-  const { title, body, kind } = message || {}
-  event.waitUntil(
-    self.registration.showNotification(title || 'Rep Counter', {
-      body: body || 'Open Rep Counter for your reminder.',
-      icon: '/icon-192.png',
-      // Alert again even if the earlier supplement notification is still visible.
-      renotify: kind === 'supplement',
-      tag: 'rep-counter-' + (kind || 'reminder'),
-      data: { screen: kind === 'rest' ? 'workout' : 'today' },
-    }),
-  )
+  event.waitUntil(showPush(message || {}))
 })
 
 self.addEventListener('notificationclick', (event) => {

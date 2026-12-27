@@ -5,29 +5,25 @@ const { getFunctions } = require('firebase-admin/functions')
 const { defineJsonSecret } = require('firebase-functions/params')
 const { onCall, HttpsError } = require('firebase-functions/v2/https')
 const { onTaskDispatched } = require('firebase-functions/v2/tasks')
-const { validate, payloads } = require('./push')
+const { validate, pushMessage } = require('./push')
 
 initializeApp()
 const db = getFirestore('default')
 const keys = defineJsonSecret('WEB_PUSH_KEYS')
 const devices = db.collection('pushDevices')
 
-async function notify(subscription, kind) {
+async function notify(subscription, kind, at) {
   const { sendNotification } = await import('web-push')
   const { publicKey, privateKey } = keys.value()
-  await sendNotification(
-    subscription,
-    JSON.stringify({ kind, ...payloads[kind] }),
-    {
-      TTL: kind === 'rest' ? 60 : 1800,
-      urgency: 'high',
-      vapidDetails: {
-        subject: 'https://' + process.env.GCLOUD_PROJECT + '.web.app',
-        publicKey,
-        privateKey,
-      },
+  await sendNotification(subscription, pushMessage(kind, at), {
+    TTL: kind === 'rest' ? 60 : 1800,
+    urgency: 'high',
+    vapidDetails: {
+      subject: 'https://' + process.env.GCLOUD_PROJECT + '.web.app',
+      publicKey,
+      privateKey,
     },
-  )
+  })
 }
 
 exports.webPush = onCall(
@@ -137,7 +133,7 @@ exports.deliverPush = onTaskDispatched(
     )
       return
     try {
-      await notify(snapshot.get('subscription'), kind)
+      await notify(snapshot.get('subscription'), kind, at)
     } catch (error) {
       if ([404, 410].includes(error.statusCode)) {
         await device.delete({ lastUpdateTime: snapshot.updateTime })

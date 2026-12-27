@@ -20,7 +20,10 @@ const call = jest.fn(async ({ action }) => ({
 const requestPermission = jest.fn()
 const subscription = {
   endpoint: 'https://web.push.apple.com/abc',
-  toJSON: () => ({ endpoint: subscription.endpoint }),
+  toJSON: () => ({
+    endpoint: subscription.endpoint,
+    keys: { p256dh: 'device' },
+  }),
   unsubscribe: jest.fn().mockResolvedValue(true),
 }
 const pushManager = {
@@ -188,4 +191,73 @@ test('disabling categories replaces combined pushes, and pausing clears both cha
     expect.objectContaining({ action: 'rest', events: [] }),
   )
   await disablePush()
+})
+
+test('updates individual names locally even if the server event times and types are unchanged', async () => {
+  const now = new Date(2026, 5, 1, 7)
+  jest.useFakeTimers().setSystemTime(now)
+  const put = jest.fn().mockResolvedValue(undefined)
+  const remove = jest.fn().mockResolvedValue(true)
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'caches')
+  Object.defineProperty(globalThis, 'caches', {
+    configurable: true,
+    value: {
+      open: async () => ({ put }),
+      delete: remove,
+    },
+  })
+  try {
+    await enablePush('alice')
+    const settings = {
+      statRemindersEnabled: false,
+      notifications: { journal: false },
+      supplementSuggestions: ['First', 'Second', 'Third'].map(
+        (name, index) => ({
+          name,
+          defaultDosage: '',
+          important: index !== 2,
+          schedule: 'daily',
+        }),
+      ),
+    } as Settings
+    const slot = new Date(2026, 5, 1, 10).getTime()
+    const cached = async () => {
+      const response = put.mock.calls.at(-1)?.[1]
+      const { key, alerts } = await response.json()
+      expect(key).toBe('device')
+      return alerts[slot]
+    }
+    await setupReminders(settings, [], [], [])
+    expect(await cached()).toEqual({
+      names: ['First', 'Second'],
+      grouped: true,
+    })
+    const logged: JournalEntry = {
+      id: '1',
+      note: '',
+      date: { toDate: () => now } as JournalEntry['date'],
+      supplements: [
+        { name: 'First', dosage: '' },
+        { name: 'Third', dosage: '' },
+      ],
+    }
+    await setupReminders(settings, [], [], [logged])
+    expect(await cached()).toEqual({ names: ['Second'], grouped: false })
+    const daily = call.mock.calls.filter(([data]) => data.action === 'daily')
+    expect(daily).toHaveLength(1)
+    expect(daily[0][0].events).toHaveLength(40)
+    expect(JSON.stringify(daily)).not.toMatch(/First|Second|Third/)
+    await setupReminders(
+      { ...settings, notifications: { enabled: false } },
+      [],
+      [],
+      [],
+    )
+    expect(remove).toHaveBeenCalledWith('supplement-alerts-v1')
+    await disablePush()
+    expect(remove).toHaveBeenCalledTimes(2)
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'caches', original)
+    else Reflect.deleteProperty(globalThis, 'caches')
+  }
 })

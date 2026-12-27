@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { validate, payloads } = require('./push')
+const { validate, payloads, pushMessage } = require('./push')
 const now = Date.now()
 const subscription = {
   endpoint: 'https://web.push.apple.com/Q',
@@ -90,4 +90,20 @@ test('accepts ten full days of check-ins and supplement slots, with fixed journa
   )
   assert.match(payloads.supplement.body, /supplement/)
   assert.doesNotMatch(payloads.journal.body, /supplement/)
+})
+
+test('only pushes that can include supplements carry the scheduled instant', () => {
+  for (const kind of ['supplement', 'evening']) {
+    assert.deepEqual(JSON.parse(pushMessage(kind, now)), {
+      kind,
+      at: now,
+      ...payloads[kind],
+    })
+  }
+  for (const kind of ['rest', 'stats', 'test', 'journal']) {
+    assert.deepEqual(JSON.parse(pushMessage(kind, now)), {
+      kind,
+      ...payloads[kind],
+    })
+  }
 })

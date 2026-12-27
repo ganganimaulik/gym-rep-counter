@@ -17,6 +17,7 @@ function setup(entries: unknown[] = []) {
           name: 'Fish Oil',
           defaultDosage: '1 capsule',
           schedule: 'twice_daily',
+          important: true,
         },
       ],
     },
@@ -89,6 +90,7 @@ test('adds the next dose to the existing note without replacing the first', asyn
     },
   ])
   const log = getByTestId('today-log-fish-oil')
+  expect(log).toHaveTextContent(/★/)
   expect(log).toHaveTextContent(/1\/2/)
   fireEvent.press(log)
   fireEvent.press(log)

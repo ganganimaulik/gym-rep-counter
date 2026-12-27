@@ -84,6 +84,58 @@ for (const { kind, title, screen } of [
   })
 }
 
+test('a scheduled push shows separate named alerts without duplicating the group', async ({
+  page,
+  context,
+}) => {
+  test.skip(!process.env.CI, 'Run against the static export with CI=1')
+  await page.goto('/')
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+  const [worker] = context.serviceWorkers()
+  const result = await worker.evaluate(`(async () => {
+    const cache = await caches.open('supplement-alerts-v1')
+    await cache.put('/individual-supplements', new Response(JSON.stringify({
+      key:'device',
+      alerts:{
+        100:{names:['A','B'],grouped:true},
+        200:{names:['B'],grouped:false},
+      },
+    })))
+    self.registration.pushManager.getSubscription = async () => ({toJSON:()=>({keys:{p256dh:'device'}})})
+    async function send(at,kind) {
+      const notifications = []
+      self.registration.showNotification = async (title,options) => notifications.push({title,...options})
+      const event = new PushEvent('push',{data: JSON.stringify({at,kind,title:'Group',body:'Open Today'})})
+      let work
+      event.waitUntil = promise => {work=promise}
+      self.dispatchEvent(event)
+      await work
+      return notifications
+    }
+    const mixed = await send(100,'supplement')
+    const single = await send(200,'supplement')
+    const journal = await send(200,'evening')
+    self.registration.pushManager.getSubscription = async () => null
+    const expired = await send(100,'supplement')
+    return {mixed,single,journal,expired}
+  })()`)
+  expect(result).toMatchObject({
+    mixed: [
+      {
+        body: 'A is still due today.',
+        tag: 'rep-counter-important-a',
+        renotify: true,
+        data: { screen: 'today' },
+      },
+      { body: 'B is still due today.', tag: 'rep-counter-important-b' },
+      { title: 'Group', tag: 'rep-counter-supplement' },
+    ],
+    single: [{ body: 'B is still due today.' }],
+    journal: [{ body: 'B is still due today.' }, { title: 'Journal reminder' }],
+    expired: [{ title: 'Group' }],
+  })
+})
+
 // Serve two releases from one origin without changing the shared export.
 test('Reload only appears for a downloaded update and disappears after activation', async ({
   page,

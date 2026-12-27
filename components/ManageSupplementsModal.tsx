@@ -6,6 +6,7 @@ import {
   Modal,
   Platform,
   ScrollView,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -142,7 +143,8 @@ export default function ManageSupplementsModal({
               </StyledTouchableOpacity>
             </StyledView>
             <StyledText className="text-zinc-400 text-[11px] font-semibold px-6 mb-4">
-              Tap a supplement to set its schedule.{saveHint && ` ${saveHint}`}
+              Tap a supplement to edit its schedule and reminders.
+              {saveHint && ` ${saveHint}`}
             </StyledText>
             <StyledScrollView
               contentContainerStyle={{
@@ -234,6 +236,11 @@ export default function ManageSupplementsModal({
                           {supp.name}
                         </StyledText>
                         <StyledView className="flex-row flex-wrap items-center gap-2 mt-0.5">
+                          {supp.important && (
+                            <StyledText className="text-amber-400 text-[11px] font-bold">
+                              ★ Important
+                            </StyledText>
+                          )}
                           {supp.defaultDosage ? (
                             <StyledText className="text-zinc-400 text-[11px] font-medium">
                               {supp.defaultDosage}
@@ -275,6 +282,32 @@ export default function ManageSupplementsModal({
                     {/* Expanded schedule config */}
                     {isExpanded && (
                       <StyledView className="bg-zinc-950 border border-zinc-800 border-t-0 rounded-b-2xl -mt-1 pt-3 px-3.5 pb-3">
+                        <StyledView className="flex-row items-center justify-between mb-3">
+                          <StyledView className="flex-1 pr-4">
+                            <StyledText className="text-sm text-white font-bold">
+                              Important
+                            </StyledText>
+                            <StyledText className="text-xs text-zinc-400 mt-1">
+                              {scheduled
+                                ? 'Show its name in a separate notification while it’s due.'
+                                : 'Choose a schedule below to receive individual reminders.'}
+                            </StyledText>
+                          </StyledView>
+                          <Switch
+                            testID={`important-supplement-${supp.name}`}
+                            accessibilityLabel={`Mark ${supp.name} as important`}
+                            value={supp.important ?? false}
+                            onValueChange={(important) =>
+                              onChange(
+                                suggestions.map((s) =>
+                                  s === supp ? { ...s, important } : s,
+                                ),
+                              )
+                            }
+                            trackColor={{ false: '#27272a', true: '#6366f1' }}
+                            thumbColor={supp.important ? '#a5b4fc' : '#71717a'}
+                          />
+                        </StyledView>
                         <StyledView className="gap-1.5 mb-3">
                           {SCHEDULE_OPTIONS.map((opt) => {
                             const isActive = schedule === opt.value

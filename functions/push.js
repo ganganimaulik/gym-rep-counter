@@ -19,6 +19,14 @@ const payloads = {
     body: 'Check your supplements and journal for today.',
   },
 }
+// The worker uses the original scheduled time to look up individual alerts
+// locally. A delayed push may arrive well after that minute.
+function pushMessage(kind, at) {
+  const message = { kind, ...payloads[kind] }
+  if (kind === 'supplement' || kind === 'evening') message.at = at
+  return JSON.stringify(message)
+}
+
 const providers = new Set([
   'https://web.push.apple.com',
   'https://fcm.googleapis.com',
@@ -65,4 +73,4 @@ function validate(data, now) {
         : ['stats', 'evening', 'supplement', 'journal'].includes(event.kind)),
   )
 }
-module.exports = { validate, payloads }
+module.exports = { validate, payloads, pushMessage }

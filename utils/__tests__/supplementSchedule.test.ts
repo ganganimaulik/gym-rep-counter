@@ -576,6 +576,47 @@ describe('supplementSchedule', () => {
       expect(result).toBeNull()
     })
 
+    test('separates only important items due on this journal day and restores the group when unmarked', () => {
+      const date = new Date(2026, 6, 6, 19)
+      const creatine: SupplementSuggestion = {
+        name: 'Creatine',
+        defaultDosage: '5g',
+        important: true,
+        schedule: 'daily',
+      }
+      const reminder = buildBedtimeReminderBody(
+        [
+          creatine,
+          {
+            ...creatine,
+            name: 'Tomorrow',
+            scheduleActivatedDate: '2026-07-07',
+          },
+          {
+            ...creatine,
+            name: 'Sunday',
+            schedule: 'specific_days',
+            scheduleDays: [0],
+          },
+          { ...creatine, name: 'Other', important: false },
+        ],
+        [],
+        date,
+        7,
+      )
+      expect(reminder?.importantNames).toEqual(['Creatine'])
+      expect(reminder?.supplementBody).toBe('💊 Missing: Other')
+      expect(reminder?.body).not.toContain('Creatine')
+      const unmarked = buildBedtimeReminderBody(
+        [{ ...creatine, important: false }],
+        [],
+        date,
+        7,
+      )
+      expect(unmarked?.importantNames).toHaveLength(0)
+      expect(unmarked?.supplementBody).toContain('Creatine')
+    })
+
     test('includes missing supplements in body', () => {
       const suggestions: SupplementSuggestion[] = [
         { name: 'Creatine', defaultDosage: '5g', schedule: 'daily' },

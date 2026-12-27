@@ -11,6 +11,7 @@ export type SupplementScheduleType =
 export interface SupplementSuggestion {
   name: string
   defaultDosage: string
+  important?: boolean // Gets a separate notification at each enabled reminder time.
   schedule?: SupplementScheduleType // default: 'none' (suggestion only, not tracked)
   scheduleDays?: number[] // for 'specific_days': [0=Sun, 1=Mon, ..., 6=Sat]
   scheduleStartDate?: string // for 'every_other_day': ISO date anchor (YYYY-MM-DD)
@@ -384,14 +385,17 @@ export function buildBedtimeReminderBody(
     return null
   }
 
-  const supplementBody = untaken.length
-    ? `💊 Missing: ${untaken.map((s) => s.name).join(', ')}`
+  const importantNames = untaken.filter((s) => s.important).map((s) => s.name)
+  const grouped = untaken.filter((s) => !s.important).map((s) => s.name)
+  const supplementBody = grouped.length
+    ? `💊 Missing: ${grouped.join(', ')}`
     : ''
   const journalBody = hasJournal ? '' : "📓 Don't forget your journal entry!"
 
   return {
     title: 'Evening Reminder 🌙',
     body: [supplementBody, journalBody].filter(Boolean).join('\n'),
+    importantNames,
     supplementBody,
     journalBody,
   }

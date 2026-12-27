@@ -425,6 +425,35 @@ describe('SettingsModal', () => {
   describe('Manage Supplements', () => {
     const creatine = { name: 'Creatine', defaultDosage: '5g' }
 
+    it('marks just one supplement important without activating or changing its schedule', () => {
+      const other = { name: 'Zinc', defaultDosage: '1', schedule: 'daily' }
+      const { getByTestId, getByText } = renderModal({
+        supplementSuggestions: [creatine, other],
+      })
+      const press = (id: string) => fireEvent.press(getByTestId(id))
+      press('settings-manage-supplements')
+      press('manage-supplement-Creatine')
+      const toggle = getByTestId('important-supplement-Creatine')
+      expect(toggle.props.value).toBe(false)
+      fireEvent(toggle, 'valueChange', true)
+      expect(getByTestId('manage-supplement-Creatine')).toHaveTextContent(
+        /★ Important.*Not Scheduled/,
+      )
+      press('schedule-option-twice_daily')
+      press('close-manage-modal')
+      expect(mockOnSave).not.toHaveBeenCalled()
+      fireEvent.press(getByText('Save Changes'))
+      expect(mockOnSave.mock.calls[0][0].supplementSuggestions).toEqual([
+        expect.objectContaining({
+          ...creatine,
+          schedule: 'twice_daily',
+          important: true,
+        }),
+        other,
+      ])
+      expect(creatine).not.toHaveProperty('important')
+    })
+
     it('keeps schedule edits in the settings draft alongside other changes', () => {
       const { getByTestId, getByText } = renderModal({
         notifications: { enabled: false },

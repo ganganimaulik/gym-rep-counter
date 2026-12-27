@@ -1,5 +1,10 @@
 import { Platform } from 'react-native'
-import { optedIn, syncPush, type PushEventTime } from './webPush'
+import {
+  optedIn,
+  syncPush,
+  type PushEventTime,
+  type IndividualAlerts,
+} from './webPush'
 import { auth } from './firebase'
 import * as Notifications from 'expo-notifications'
 import { WeightLog, CalorieLog, JournalEntry } from '../declarations'
@@ -152,7 +157,9 @@ export async function setupReminders(
       }
     }
 
-    // Supplements and journal reminders share a single alert when they coincide.
+    // Only ordinary supplements share the journal alert. On web one push
+    // wakes the worker for the slot, regardless of how many names are due.
+    const individualAlerts: IndividualAlerts = {}
     const slots = new Set(supplementMinutes)
     if (journalTime !== null) slots.add(journalTime)
     const firstDay = getJournalDayDate(now, end)
@@ -169,17 +176,39 @@ export async function setupReminders(
       )
       if (!reminder) continue
       for (const minute of slots) {
-        const supplements =
-          supplementMinutes.has(minute) && reminder.supplementBody
+        const supplementSlot = supplementMinutes.has(minute)
+        const supplements = supplementSlot && reminder.supplementBody
+        const individual = supplementSlot ? reminder.importantNames : []
         const journal = minute === journalTime && reminder.journalBody
-        if (!supplements && !journal) continue
+        if (!supplements && !journal && !individual.length) continue
         const date = new Date(journalDay)
         date.setHours(0, minute, 0, 0)
         if (date <= now || quiet(date.getHours() * 60 + date.getMinutes()))
           continue
+        if (web && individual.length) {
+          individualAlerts[date.getTime()] = {
+            names: individual,
+            grouped: !!supplements,
+          }
+        } else {
+          for (const name of individual) {
+            reminders.push({
+              date,
+              kind: 'supplement',
+              title: 'Important supplement 💊',
+              body: `${name} is still due today.`,
+            })
+          }
+          if (!supplements && !journal) continue
+        }
+        const hasSupplements = supplements || (web && individual.length)
         reminders.push({
           date,
-          kind: supplements ? (journal ? 'evening' : 'supplement') : 'journal',
+          kind: hasSupplements
+            ? journal
+              ? 'evening'
+              : 'supplement'
+            : 'journal',
           title: journal
             ? schedule.journal.minute < 17 * 60
               ? 'Journal Reminder 📓'
@@ -196,6 +225,7 @@ export async function setupReminders(
       await syncPush(
         'daily',
         reminders.map(({ kind, date }) => ({ kind, at: date.getTime() })),
+        individualAlerts,
       )
       return
     }

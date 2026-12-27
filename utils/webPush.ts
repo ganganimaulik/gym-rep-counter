@@ -9,6 +9,29 @@ export type PushEventTime = {
   at: number
   kind: 'stats' | 'evening' | 'supplement' | 'journal' | 'rest'
 }
+// The service worker reads these locally. Never include names in a push request.
+export type IndividualAlerts = Record<
+  number,
+  { names: string[]; grouped: boolean }
+>
+const alertCache = 'supplement-alerts-v1'
+async function saveIndividualAlerts(
+  subscription: PushSubscription,
+  alerts: IndividualAlerts,
+) {
+  if (!('caches' in globalThis)) return
+  const key = subscription.toJSON().keys?.p256dh
+  if (!key || !Object.keys(alerts).length) {
+    await caches.delete(alertCache)
+    return
+  }
+  const cache = await caches.open(alertCache)
+  await cache.put(
+    '/individual-supplements',
+    new Response(JSON.stringify({ key, alerts })),
+  )
+}
+
 const preference = 'rep-counter-push-user'
 let functions: ReturnType<typeof getFunctions> | undefined
 
@@ -98,12 +121,17 @@ export async function disablePush() {
   }
   localStorage.removeItem(preference)
   lastDaily = ''
+  if ('caches' in globalThis) await caches.delete(alertCache).catch(() => {})
 }
 
 // Serialize changes per channel so a slow schedule cannot overwrite a later cancellation.
 const pending = { daily: Promise.resolve(), rest: Promise.resolve() }
 let lastDaily = ''
-export function syncPush(channel: 'daily' | 'rest', events: PushEventTime[]) {
+export function syncPush(
+  channel: 'daily' | 'rest',
+  events: PushEventTime[],
+  individualAlerts: IndividualAlerts = {},
+) {
   const uid = auth?.currentUser?.uid
   if (!optedIn(uid)) return
   pending[channel] = pending[channel]
@@ -113,7 +141,15 @@ export function syncPush(channel: 'daily' | 'rest', events: PushEventTime[]) {
       const subscription = await registration.pushManager.getSubscription()
       if (!subscription) {
         localStorage.removeItem(preference)
+        if ('caches' in globalThis) await caches.delete(alertCache)
         return
+      }
+      // The names can change after a dose is logged even when the same
+      // generic events are already queued. Update before deduplicating.
+      if (channel === 'daily') {
+        await saveIndividualAlerts(subscription, individualAlerts).catch(() =>
+          console.warn('Unable to save individual supplement reminders'),
+        )
       }
       const signature = JSON.stringify([subscription.endpoint, events])
       if (channel === 'daily' && signature === lastDaily) return

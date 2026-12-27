@@ -438,6 +438,83 @@ describe('notifications', () => {
         )
       })
 
+      test('splits each important supplement from the regular group and journal at all four times', async () => {
+        await setupReminders(
+          {
+            ...baseSettings,
+            statRemindersEnabled: false,
+            supplementSuggestions: [
+              ...baseSettings.supplementSuggestions,
+              { name: 'Zinc', schedule: 'daily', important: true },
+              { name: 'Iron', schedule: 'twice_daily', important: true },
+              { name: 'Optional', important: true },
+            ],
+          },
+          [],
+          [],
+          [],
+        )
+        expect(today()).toHaveLength(12)
+        for (const hour of [10, 13, 16, 19]) {
+          const bodies = today()
+            .filter((n) => n.trigger.date.getHours() === hour)
+            .map((n) => n.content.body)
+          expect(bodies).toEqual([
+            'Zinc is still due today.',
+            'Iron is still due today.',
+            hour === 19
+              ? expect.stringContaining('Creatine, Fish Oil\n📓')
+              : '💊 Missing: Creatine, Fish Oil',
+          ])
+        }
+      })
+
+      test('important-only doses respect partial completion, quiet hours, disabled slots and opt-out', async () => {
+        const settings = {
+          ...baseSettings,
+          statRemindersEnabled: false,
+          notifications: {
+            slots: { dose1: { minute: 180 }, dose3: { enabled: false } },
+          },
+          supplementSuggestions: [
+            { name: 'Iron', schedule: 'twice_daily', important: true },
+            { name: 'Zinc', schedule: 'daily', important: true },
+          ],
+        }
+        const now = new Date(2026, 5, 1, 9)
+        jest.setSystemTime(now)
+        await setupReminders(settings, [], [], [])
+        expect(today()).toHaveLength(4)
+        const journal = mockScheduleNotification.mock.calls.filter(
+          ([n]) =>
+            n.trigger.date.getDate() === 1 && n.content.data.type === 'journal',
+        )
+        expect(journal).toHaveLength(1)
+        expect(journal[0][0].content.body).not.toContain('Iron')
+        mockScheduleNotification.mockClear()
+        await setupReminders(settings, [], [], [entry(now, 'IRON', 'zinc')])
+        expect(today().map((n) => n.trigger.date.getHours())).toEqual([13, 19])
+        expect(
+          today().every((n) => n.content.body === 'Iron is still due today.'),
+        ).toBe(true)
+        mockScheduleNotification.mockClear()
+        await setupReminders(
+          settings,
+          [],
+          [],
+          [entry(now, 'Iron', 'Iron', 'Zinc')],
+        )
+        expect(today()).toHaveLength(0)
+        mockScheduleNotification.mockClear()
+        await setupReminders(
+          { ...settings, notifications: { supplements: false } },
+          [],
+          [],
+          [],
+        )
+        expect(reminders()).toHaveLength(0)
+      })
+
       test('four grouped alerts per day, only the last includes the journal prompt', async () => {
         await setupReminders(baseSettings, [], [], [])
         expect(mockScheduleNotification).toHaveBeenCalledTimes(60)

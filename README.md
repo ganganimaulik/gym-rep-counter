@@ -14,7 +14,9 @@ For push notifications on iOS 16.4 or later, open the Home Screen app, sign in w
 
 Under **Settings → Notifications**, pause all alerts or choose supplements, daily stats, journal and rest completion individually. Tap **Edit** to change times, switch individual reminders on or off, or select weight and calories separately. Tap **Save Changes** to apply your choices. Automatic times follow your quiet hours. Custom times inside quiet hours are skipped. Rest alerts follow the workout timer and leave voice cues unchanged.
 
-Supplement reminders default to 10 AM, 1 PM, 4 PM and 7 PM local time. They stop when you log all scheduled doses. A journal reminder at the same time shares the alert when you still need to make an entry. Web push keeps supplement names on your device.
+Supplement reminders default to 10 AM, 1 PM, 4 PM and 7 PM local time. They stop when you log all scheduled doses. A journal reminder at the same time shares the alert when you still need to make an entry. Web push keeps supplement names out of the push queue.
+
+To get a separate alert, go to **Settings → Manage Supplements**, select a supplement, choose a schedule and turn on **Important**. Close the manager and tap **Save Changes**. Each starred supplement gets its own named notification at your enabled supplement times until all its doses are logged. Its name may appear on your lock screen. Other supplements stay grouped. On iOS, separate alerts use more of the available notification slots, so open the app regularly to refresh upcoming reminders.
 
 To test locally, run `npm run build:web` followed by `npx http-server dist -p 8081` and open http://localhost:8081. The service worker is only included in the production web export. Use a separate port or browser profile for Metro development.
 

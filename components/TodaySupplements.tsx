@@ -161,6 +161,11 @@ export default function TodaySupplements({
             save(() => logDose({ name: s.name, dosage: s.defaultDosage || '' }))
           }
           className="flex-row items-center gap-2 py-3 border-t border-zinc-800">
+          {s.important && (
+            <Label accessibilityLabel="Important" className="text-amber-400">
+              ★
+            </Label>
+          )}
           <Label className="flex-1 text-white">
             {s.name}
             {s.schedule === 'twice_daily'
