@@ -565,6 +565,33 @@ describe('notifications', () => {
         expect(today()).toHaveLength(2)
       })
 
+      test('queues the next long interval after a logged dose without extending daily alerts', async () => {
+        const now = new Date(2026, 5, 1, 9)
+        jest.setSystemTime(now)
+        await setupReminders(
+          {
+            ...baseSettings,
+            statRemindersEnabled: false,
+            supplementSuggestions: [
+              {
+                name: 'Iron',
+                schedule: 'interval',
+                scheduleIntervalDays: 17,
+                scheduleStartDate: '2026-06-01',
+              },
+              { name: 'Daily', schedule: 'daily' },
+            ],
+          },
+          [],
+          [],
+          [entry(now, 'Iron')],
+        )
+        const future = reminders().filter((n) => n.trigger.date.getDate() > 10)
+        expect(future).toHaveLength(4)
+        expect(future[0].trigger.date).toEqual(new Date(2026, 5, 18, 10))
+        for (const n of future) expect(n.content.body).toBe('💊 Missing: Iron')
+      })
+
       test('checks each day against schedules, activation and yesterday’s intake', async () => {
         await setupReminders(
           {

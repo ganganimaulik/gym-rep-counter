@@ -95,6 +95,57 @@ describe('supplementSchedule', () => {
       expect(isSupplementDueOnDate(supp, new Date('2026-07-06'))).toBe(false)
     })
 
+    test.each([3, 4, 5, 6, 7, 8, 17, 365])(
+      'repeats every %i journal days from the start date',
+      (days) => {
+        const supp: SupplementSuggestion = {
+          name: 'Creatine',
+          defaultDosage: '5g',
+          schedule: 'interval',
+          scheduleStartDate: '2026-12-30',
+          scheduleIntervalDays: days,
+        }
+        const due = (offset: number, hour = 7) =>
+          isSupplementDueOnDate(
+            supp,
+            new Date(2026, 11, 30 + offset, hour),
+            [],
+            7,
+          )
+        expect(due(-days)).toBe(false)
+        expect(due(0)).toBe(true)
+        expect(due(days, 6)).toBe(false)
+        expect(due(days)).toBe(true)
+        expect(due(days + 1)).toBe(false)
+        expect(due(days * 2)).toBe(true)
+      },
+    )
+
+    test('custom reminders follow the calendar and stop after logging a dose', () => {
+      const supp: SupplementSuggestion = {
+        name: 'Creatine',
+        defaultDosage: '5g',
+        schedule: 'interval',
+        scheduleStartDate: '2026-07-01',
+        scheduleIntervalDays: 3,
+        important: true,
+      }
+      const entries: JournalEntry[] = [
+        {
+          id: '1',
+          note: '',
+          date: makeTimestamp(new Date(2026, 6, 4, 9)) as JournalEntry['date'],
+          supplements: [{ name: 'creatine', dosage: '5g' }],
+        },
+      ]
+      const reminder = (day: number) =>
+        buildBedtimeReminderBody([supp], entries, new Date(2026, 6, day, 10))
+      expect(reminder(4)).toBeNull()
+      expect(reminder(6)?.importantNames).toEqual([])
+      expect(reminder(7)?.importantNames).toEqual(['Creatine'])
+      expect(reminder(8)?.importantNames).toEqual([])
+    })
+
     test('returns true for every_other_day on even-offset days from anchor (no journal entries)', () => {
       const supp: SupplementSuggestion = {
         name: 'Zinc',

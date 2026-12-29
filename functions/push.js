@@ -27,6 +27,14 @@ function pushMessage(kind, at) {
   return JSON.stringify(message)
 }
 
+const day = 86400000
+// Cloud Tasks accepts at most 30 days. Keep the original instant in the
+// payload for expiry checks and the service worker's local alert lookup.
+function enqueuePush(queue, task, now) {
+  const scheduleTime = new Date(Math.min(task.at, now + 28 * day))
+  return queue.enqueue(task, { scheduleTime })
+}
+
 const providers = new Set([
   'https://web.push.apple.com',
   'https://fcm.googleapis.com',
@@ -58,8 +66,10 @@ function validate(data, now) {
   if (
     !['rest', 'daily'].includes(action) ||
     !Array.isArray(events) ||
-    // Ten days of two check-ins, four supplement alerts and a journal entry.
-    events.length > (action === 'rest' ? 1 : 70)
+    // Reserve additional capacity only for distant supplement slots.
+    events.length > (action === 'rest' ? 1 : 140) ||
+    events.filter((e) => e?.kind !== 'supplement' || e.at < now + 10 * day)
+      .length > 70
   )
     return false
   return events.every(
@@ -67,10 +77,11 @@ function validate(data, now) {
       event &&
       Number.isSafeInteger(event.at) &&
       event.at > now - 30000 &&
-      event.at <= now + 11 * 86400000 &&
+      Number.isFinite(new Date(event.at).getTime()) &&
+      (event.kind === 'supplement' || event.at <= now + 11 * day) &&
       (action === 'rest'
         ? event.kind === 'rest'
         : ['stats', 'evening', 'supplement', 'journal'].includes(event.kind)),
   )
 }
-module.exports = { validate, payloads, pushMessage }
+module.exports = { validate, payloads, pushMessage, enqueuePush }

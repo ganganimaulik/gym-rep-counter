@@ -261,3 +261,43 @@ test('updates individual names locally even if the server event times and types 
     else Reflect.deleteProperty(globalThis, 'caches')
   }
 })
+
+test('web queues distant starts and long intervals without including private names', async () => {
+  jest.useFakeTimers().setSystemTime(new Date(2026, 5, 1, 8))
+  await enablePush('alice')
+  const settings = {
+    statRemindersEnabled: false,
+    notifications: { journal: false },
+    supplementSuggestions: [
+      {
+        name: 'Private A',
+        defaultDosage: '',
+        schedule: 'interval',
+        scheduleStartDate: '2026-05-31',
+        scheduleIntervalDays: 17,
+      },
+      {
+        name: 'Private B',
+        defaultDosage: '',
+        schedule: 'interval',
+        scheduleStartDate: '2026-08-15',
+        scheduleIntervalDays: 3,
+        important: true,
+      },
+    ],
+  } as Settings
+  await setupReminders(settings, [], [], [])
+  const events = () => call.mock.calls.at(-1)?.[0].events
+  expect(events()).toEqual(
+    [new Date(2026, 5, 17), new Date(2026, 7, 15)].flatMap((date) =>
+      [10, 13, 16, 19].map((hour) => ({
+        kind: 'supplement',
+        at: date.setHours(hour),
+      })),
+    ),
+  )
+  expect(JSON.stringify(call.mock.calls)).not.toContain('Private')
+  await setupReminders({ ...settings, supplementSuggestions: [] }, [], [], [])
+  expect(events()).toEqual([])
+  await disablePush()
+})

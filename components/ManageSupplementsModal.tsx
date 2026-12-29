@@ -12,11 +12,15 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native'
+import DateTimePicker from '@react-native-community/datetimepicker'
+import WebDatePicker from './WebDatePicker'
 import { styled } from 'nativewind'
 import { BlurView } from 'expo-blur'
 import { Calendar, Check, Trash2, X } from 'lucide-react-native'
 import {
   getJournalDateKey,
+  getLocalDateKey,
+  journalDayKeyToDate,
   type SupplementScheduleType,
   type SupplementSuggestion,
 } from '../utils/supplementSchedule'
@@ -36,7 +40,92 @@ const SCHEDULE_OPTIONS: { value: SupplementScheduleType; label: string }[] = [
   { value: 'twice_daily', label: 'Twice Daily' },
   { value: 'specific_days', label: 'Specific Days' },
   { value: 'every_other_day', label: 'Every Other Day' },
+  { value: 'interval', label: 'Custom Interval' },
 ]
+
+function IntervalInput({
+  days,
+  start,
+  onChange,
+}: {
+  days: number
+  start: Date
+  onChange: (days: number, start: Date) => void
+}) {
+  const [showPicker, setShowPicker] = useState(false)
+  const [draft, setDraft] = useState<string | null>(null)
+  const value = draft ?? String(days)
+  const isValid = (text: string) =>
+    /^\d+$/.test(text) && Number.isSafeInteger(Number(text)) && Number(text) > 0
+
+  return (
+    <StyledView>
+      <StyledView className="flex-row items-center gap-2">
+        <StyledText className="text-sm text-white">Every</StyledText>
+        <StyledTextInput
+          testID="schedule-interval-days"
+          accessibilityLabel="Interval in days"
+          keyboardType="number-pad"
+          selectTextOnFocus
+          value={value}
+          onChangeText={(text) => {
+            setDraft(text)
+            if (isValid(text) && Number(text) !== days)
+              onChange(Number(text), start)
+          }}
+          onBlur={() => setDraft(null)}
+          className="flex-1 bg-zinc-800 rounded-xl p-3 text-white text-center"
+        />
+        <StyledText className="text-sm text-white">
+          {Number(value) === 1 ? 'day' : 'days'}
+        </StyledText>
+      </StyledView>
+      {!isValid(value) && (
+        <StyledText className="text-xs text-amber-400 mt-1">
+          Enter a whole number of days greater than zero.
+        </StyledText>
+      )}
+      <StyledView className="flex-row items-center justify-between mt-2">
+        <StyledText className="text-sm text-white">Start date</StyledText>
+        {Platform.OS !== 'ios' && (
+          <StyledTouchableOpacity
+            testID="schedule-start-button"
+            accessibilityRole="button"
+            onPress={() => setShowPicker(true)}
+            className="bg-zinc-800 rounded-xl p-3">
+            <StyledText className="text-indigo-300 font-bold">
+              {start.toLocaleDateString(undefined, {
+                month: 'short',
+                day: 'numeric',
+                year: 'numeric',
+              })}
+            </StyledText>
+            <WebDatePicker
+              testID="schedule-start-date"
+              accessibilityLabel="Start date"
+              value={start}
+              onChange={(date) => onChange(days, date)}
+            />
+          </StyledTouchableOpacity>
+        )}
+        {(Platform.OS === 'ios' ||
+          (Platform.OS === 'android' && showPicker)) && (
+          <DateTimePicker
+            testID="schedule-start-date"
+            value={start}
+            mode="date"
+            display={Platform.OS === 'ios' ? 'compact' : 'default'}
+            themeVariant="dark"
+            onChange={(event, date) => {
+              setShowPicker(false)
+              if (event.type === 'set' && date) onChange(days, date)
+            }}
+          />
+        )}
+      </StyledView>
+    </StyledView>
+  )
+}
 
 interface Props {
   suggestions: SupplementSuggestion[]
@@ -106,8 +195,14 @@ export default function ManageSupplementsModal({
     const today = getJournalDateKey(new Date(), dayRolloverHour)
     if (schedule === 'specific_days') updated.scheduleDays = days
     else delete updated.scheduleDays
-    if (schedule === 'every_other_day') updated.scheduleStartDate ??= today
-    else delete updated.scheduleStartDate
+    if (schedule === 'interval') {
+      updated.scheduleIntervalDays = 3
+      updated.scheduleStartDate = today
+    } else {
+      delete updated.scheduleIntervalDays
+      if (schedule === 'every_other_day') updated.scheduleStartDate = today
+      else delete updated.scheduleStartDate
+    }
     if (schedule === 'none') delete updated.scheduleActivatedDate
     else updated.scheduleActivatedDate ??= today
 
@@ -208,12 +303,17 @@ export default function ManageSupplementsModal({
                 const schedule = supp.schedule ?? 'none'
                 const scheduled = schedule !== 'none'
                 const scheduleLabel =
-                  schedule === 'specific_days'
-                    ? supp.scheduleDays?.map((d) => DAY_LABELS[d]).join(', ') ||
-                      'Select days'
-                    : SCHEDULE_OPTIONS.find(
-                        (option) => option.value === schedule,
-                      )?.label
+                  schedule === 'interval'
+                    ? supp.scheduleIntervalDays === 1
+                      ? 'Every day'
+                      : `Every ${supp.scheduleIntervalDays} days`
+                    : schedule === 'specific_days'
+                      ? supp.scheduleDays
+                          ?.map((d) => DAY_LABELS[d])
+                          .join(', ') || 'Select days'
+                      : SCHEDULE_OPTIONS.find(
+                          (option) => option.value === schedule,
+                        )?.label
 
                 return (
                   <StyledView key={supp.name} className="mb-2">
@@ -342,6 +442,31 @@ export default function ManageSupplementsModal({
                             )
                           })}
                         </StyledView>
+
+                        {schedule === 'interval' && (
+                          <IntervalInput
+                            days={supp.scheduleIntervalDays ?? 3}
+                            start={journalDayKeyToDate(
+                              supp.scheduleStartDate ??
+                                getJournalDateKey(new Date(), dayRolloverHour),
+                              dayRolloverHour,
+                            )}
+                            onChange={(days, start) =>
+                              onChange(
+                                suggestions.map((s) =>
+                                  s === supp
+                                    ? {
+                                        ...s,
+                                        scheduleIntervalDays: days,
+                                        scheduleStartDate:
+                                          getLocalDateKey(start),
+                                      }
+                                    : s,
+                                ),
+                              )
+                            }
+                          />
+                        )}
 
                         {/* Day picker for specific_days */}
                         {schedule === 'specific_days' && (

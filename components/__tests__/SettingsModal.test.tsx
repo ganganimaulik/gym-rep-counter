@@ -454,6 +454,42 @@ describe('SettingsModal', () => {
       expect(creatine).not.toHaveProperty('important')
     })
 
+    it('saves a custom interval and ignores invalid edits', () => {
+      const { getByTestId, getByText } = renderModal({
+        supplementSuggestions: [creatine],
+      })
+      const press = (id: string) => fireEvent.press(getByTestId(id))
+      press('settings-manage-supplements')
+      press('manage-supplement-Creatine')
+      press('schedule-option-interval')
+      expect(getByText('Every 3 days')).toBeTruthy()
+      fireEvent(
+        getByTestId('schedule-start-date'),
+        'change',
+        { type: 'set' },
+        new Date(2033, 2, 5, 0),
+      )
+      const input = getByTestId('schedule-interval-days')
+      fireEvent.changeText(input, '12')
+      for (const invalid of ['', '0', '-2', '1.5', 'abc', '9007199254740992']) {
+        fireEvent.changeText(input, invalid)
+        expect(getByText('Every 12 days')).toBeTruthy()
+      }
+      fireEvent(input, 'blur')
+      expect(input.props.value).toBe('12')
+      press('close-manage-modal')
+      fireEvent.press(getByText('Save Changes'))
+      expect(mockOnSave.mock.calls[0][0].supplementSuggestions).toEqual([
+        {
+          ...creatine,
+          schedule: 'interval',
+          scheduleIntervalDays: 12,
+          scheduleStartDate: '2033-03-05',
+          scheduleActivatedDate: expect.any(String),
+        },
+      ])
+    })
+
     it('keeps schedule edits in the settings draft alongside other changes', () => {
       const { getByTestId, getByText } = renderModal({
         notifications: { enabled: false },
@@ -464,6 +500,7 @@ describe('SettingsModal', () => {
       press('settings-manage-supplements')
       press('manage-supplement-Creatine')
       press('schedule-option-every_other_day')
+      press('schedule-option-interval')
       press('schedule-option-specific_days')
       press('schedule-day-5')
       press('schedule-day-3')

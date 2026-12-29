@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { validate, payloads, pushMessage } = require('./push')
+const { validate, payloads, pushMessage, enqueuePush } = require('./push')
 const now = Date.now()
 const subscription = {
   endpoint: 'https://web.push.apple.com/Q',
@@ -105,5 +105,41 @@ test('only pushes that can include supplements carry the scheduled instant', () 
       kind,
       ...payloads[kind],
     })
+  }
+})
+
+test('only supplements can extend a daily plan beyond the normal window', () => {
+  const at = now + 90 * 86400000
+  const accepts = (kind) =>
+    validate({ subscription, action: 'daily', events: [{ kind, at }] }, now)
+  assert.ok(accepts('supplement'))
+  for (const kind of ['stats', 'journal', 'evening', 'rest'])
+    assert.equal(accepts(kind), false)
+  assert.equal(
+    validate(
+      {
+        subscription,
+        action: 'daily',
+        events: Array(141).fill({ kind: 'supplement', at }),
+      },
+      now,
+    ),
+    false,
+  )
+})
+
+test('long reminders keep the original time and revision across queue hops', async () => {
+  const day = 86400000
+  const task = { at: now + 65 * day, revision: 'saved', kind: 'supplement' }
+  let time = now
+  const queue = {
+    enqueue: async (data, options) => {
+      assert.deepEqual(data, task)
+      time = options.scheduleTime.getTime()
+    },
+  }
+  for (const offset of [28, 56, 65]) {
+    await enqueuePush(queue, task, time)
+    assert.equal(time, now + offset * day)
   }
 })

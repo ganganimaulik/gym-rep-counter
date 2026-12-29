@@ -11,6 +11,8 @@ import { WeightLog, CalorieLog, JournalEntry } from '../declarations'
 import { Settings } from '../hooks/useData'
 import {
   buildBedtimeReminderBody,
+  daysSinceScheduleStart,
+  type SupplementSuggestion,
   getLocalDateKey,
   getJournalDayDate,
 } from './supplementSchedule'
@@ -165,11 +167,46 @@ export async function setupReminders(
     const firstDay = getJournalDayDate(now, end)
     if (quiet(now.getHours() * 60 + now.getMinutes()))
       firstDay.setDate(firstDay.getDate() + 1)
+    const suggestions = supplementMinutes.size
+      ? (settings.supplementSuggestions ?? [])
+      : []
+    const plan = new Map<number, SupplementSuggestion[]>()
     for (let day = 0; slots.size && day < REMINDER_DAYS; day++) {
+      plan.set(day, suggestions)
+    }
+    // Include distant start dates and the next long-interval dose without
+    // extending daily reminders or scanning every intervening day.
+    for (const supp of suggestions) {
+      const interval = supp.scheduleIntervalDays
+      if (
+        supp.schedule !== 'interval' ||
+        !supp.scheduleStartDate ||
+        !interval ||
+        !Number.isSafeInteger(interval) ||
+        interval < 1
+      )
+        continue
+      const elapsed = daysSinceScheduleStart(
+        supp.scheduleStartDate,
+        firstDay,
+        end,
+      )
+      if (interval < REMINDER_DAYS && -elapsed < REMINDER_DAYS) continue
+      const periods = Math.max(
+        0,
+        Math.ceil((elapsed + REMINDER_DAYS) / interval),
+      )
+      const next = periods * interval - elapsed
+      if (Number.isSafeInteger(next)) {
+        plan.set(next, [...(plan.get(next) ?? []), supp])
+      }
+    }
+    for (const [day, dailySuggestions] of plan) {
       const journalDay = new Date(firstDay)
       journalDay.setDate(firstDay.getDate() + day)
+      if (Number.isNaN(journalDay.getTime())) continue
       const reminder = buildBedtimeReminderBody(
-        supplementMinutes.size ? (settings.supplementSuggestions ?? []) : [],
+        dailySuggestions,
         journalEntries,
         journalDay,
         end,
@@ -179,7 +216,8 @@ export async function setupReminders(
         const supplementSlot = supplementMinutes.has(minute)
         const supplements = supplementSlot && reminder.supplementBody
         const individual = supplementSlot ? reminder.importantNames : []
-        const journal = minute === journalTime && reminder.journalBody
+        const journal =
+          day < REMINDER_DAYS && minute === journalTime && reminder.journalBody
         if (!supplements && !journal && !individual.length) continue
         const date = new Date(journalDay)
         date.setHours(0, minute, 0, 0)

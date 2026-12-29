@@ -5,7 +5,7 @@ const { getFunctions } = require('firebase-admin/functions')
 const { defineJsonSecret } = require('firebase-functions/params')
 const { onCall, HttpsError } = require('firebase-functions/v2/https')
 const { onTaskDispatched } = require('firebase-functions/v2/tasks')
-const { validate, pushMessage } = require('./push')
+const { validate, pushMessage, enqueuePush } = require('./push')
 
 initializeApp()
 const db = getFirestore('default')
@@ -99,10 +99,7 @@ exports.webPush = onCall(
       const queue = getFunctions().taskQueue('deliverPush')
       await Promise.all(
         events.map(({ kind, at }) =>
-          queue.enqueue(
-            { id, action, revision, kind, at },
-            { scheduleTime: new Date(at) },
-          ),
+          enqueuePush(queue, { id, action, revision, kind, at }, Date.now()),
         ),
       )
       if (signature) {
@@ -132,6 +129,13 @@ exports.deliverPush = onTaskDispatched(
       Date.now() - at > (kind === 'rest' ? 60000 : 1800000)
     )
       return
+    // Recheck the revision before each hop so edits and opt-outs cancel
+    // distant reminders without requiring another visit to the app.
+    const now = Date.now()
+    if (at > now) {
+      await enqueuePush(getFunctions().taskQueue('deliverPush'), data, now)
+      return
+    }
     try {
       await notify(snapshot.get('subscription'), kind, at)
     } catch (error) {

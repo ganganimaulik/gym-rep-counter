@@ -6,6 +6,7 @@ export type SupplementScheduleType =
   | 'twice_daily'
   | 'specific_days'
   | 'every_other_day'
+  | 'interval'
   | 'none'
 
 export interface SupplementSuggestion {
@@ -14,7 +15,8 @@ export interface SupplementSuggestion {
   important?: boolean // Gets a separate notification at each enabled reminder time.
   schedule?: SupplementScheduleType // default: 'none' (suggestion only, not tracked)
   scheduleDays?: number[] // for 'specific_days': [0=Sun, 1=Mon, ..., 6=Sat]
-  scheduleStartDate?: string // for 'every_other_day': ISO date anchor (YYYY-MM-DD)
+  scheduleIntervalDays?: number // fixed interval in journal days
+  scheduleStartDate?: string // for interval and every_other_day: ISO date anchor (YYYY-MM-DD)
   scheduleActivatedDate?: string // ISO date (YYYY-MM-DD) when schedule was first activated
 }
 
@@ -136,6 +138,19 @@ export function getSupplementIntakeCountOnDate(
   return count
 }
 
+// Count calendar days using local date keys so DST cannot change the result.
+export function daysSinceScheduleStart(
+  anchor: string,
+  date: Date,
+  rolloverHour: number,
+) {
+  const start = Date.parse(anchor + 'T00:00:00Z')
+  const target = Date.parse(
+    getJournalDateKey(date, rolloverHour) + 'T00:00:00Z',
+  )
+  return (target - start) / 86400000
+}
+
 /**
  * Check if a single supplement is due on a given date based on its schedule.
  * For every_other_day: checks journal entries to see if it was taken yesterday.
@@ -173,10 +188,11 @@ export function isSupplementDueOnDate(
       return days.includes(dayOfWeek)
     }
 
+    case 'interval':
     case 'every_other_day': {
       // If we have journal entries, use last-taken logic:
       // Due today only if NOT taken yesterday
-      if (journalEntries && journalEntries.length > 0) {
+      if (schedule === 'every_other_day' && journalEntries?.length) {
         // getJournalDayDate anchors to rolloverHour, so stepping back one day
         // lands on the previous journal day and wasSupplementTakenOnDate
         // cannot shift it again. Without that anchor this double-shifts and
@@ -192,28 +208,17 @@ export function isSupplementDueOnDate(
         return !takenYesterday
       }
 
-      // Fallback: use anchor date if no journal entries available
+      // Custom intervals stay on the same calendar cadence even after a missed dose.
+      const interval =
+        schedule === 'interval' ? supplement.scheduleIntervalDays : 2
+      if (!interval || !Number.isSafeInteger(interval) || interval < 1)
+        return false
       const anchor = supplement.scheduleStartDate
-      if (!anchor) return true // no history + no anchor = assume due
+      if (!anchor) return schedule === 'every_other_day'
 
-      const anchorDate = new Date(anchor + 'T00:00:00')
-      if (isNaN(anchorDate.getTime())) return true
-
-      const msPerDay = 24 * 60 * 60 * 1000
-      const anchorMidnight = new Date(
-        anchorDate.getFullYear(),
-        anchorDate.getMonth(),
-        anchorDate.getDate(),
-      ).getTime()
-      const journalDate = getJournalDayDate(date, rolloverHour)
-      const targetMidnight = new Date(
-        journalDate.getFullYear(),
-        journalDate.getMonth(),
-        journalDate.getDate(),
-      ).getTime()
-
-      const daysDiff = Math.round((targetMidnight - anchorMidnight) / msPerDay)
-      return daysDiff >= 0 && daysDiff % 2 === 0
+      const daysDiff = daysSinceScheduleStart(anchor, date, rolloverHour)
+      if (Number.isNaN(daysDiff)) return schedule === 'every_other_day'
+      return daysDiff >= 0 && daysDiff % interval === 0
     }
 
     default:

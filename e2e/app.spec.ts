@@ -569,10 +569,19 @@ test.describe('Gym Rep Counter E2E Tests', () => {
       page.locator('[data-testid="schedule-option-every_other_day"]'),
     ).toBeVisible()
 
-    // Select "Daily" schedule
-    await page
-      .locator('[data-testid="schedule-option-daily"]')
-      .dispatchEvent('click')
+    await page.getByTestId('schedule-option-interval').click()
+    const interval = page.getByTestId('schedule-interval-days')
+    await expect(interval).toHaveValue('3')
+    const start = page.getByTestId('schedule-start-date')
+    const today = await start.inputValue()
+    await start.fill('2099-05-12')
+    await interval.fill('8')
+    await expect(page.getByText('Every 8 days')).toBeVisible()
+    await page.getByTestId('manage-supplement-Creatine').click()
+    await page.getByTestId('manage-supplement-Creatine').click()
+    await expect(interval).toHaveValue('8')
+    await expect(start).toHaveValue('2099-05-12')
+    await start.fill(today)
 
     // Close the manage modal
     await page
